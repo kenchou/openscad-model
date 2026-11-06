@@ -64,16 +64,16 @@ fast_preview = false;
 /* [2. Box size] */
 
 // Width, in 40 mm cells. 1 cell = 40 mm, 3 cells = 120 mm.
-width = 1; // [1:6]
+width = 3; // [1:6]
 
 // Depth, in 40 mm cells.
-depth = 1; // [1:6]
+depth = 3; // [1:6]
 
 // Height, in 20 mm steps. 1 step = 20 mm overall.
 //   1 to 2  : flat drawer (dice, cards) — holds no miniature
 //   3 to 6  : everyday use, miniatures 45 to 105 mm tall
-//   7 to 10 : exceptional miniatures, up to 200 mm
-height = 3; // [1:10]
+//   7 to 12 : exceptional miniatures, up to 240 mm
+height = 12; // [1:12]
 
 
 /* [3. Floor tile size] */
@@ -1688,7 +1688,7 @@ module calibration(rapide = false) {
 assert(nx >= 1 && nx <= 6,
        "largeur : 1 a 6 cases (7 x 40 = 280 mm, plus large que le plateau)");
 assert(ny >= 1 && ny <= 6, "profondeur : 1 a 6 cases");
-assert(nz >= 1 && nz <= 10, "hauteur : 1 a 10 crans (10 x 20 = 200 mm)");
+assert(nz >= 1 && nz <= 12, "hauteur : 1 a 12 crans (12 x 20 = 240 mm)");
 
 if (nz < 3 && (_piece == "body" || _piece == "all"))
     echo("NOTE : hauteur < 3 = tiroir plat (dés, cartes) — ne loge pas de figurine.");
