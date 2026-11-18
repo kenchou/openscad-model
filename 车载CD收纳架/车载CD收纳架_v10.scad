@@ -1,9 +1,11 @@
-// 车载 CD 收纳架 v11
+// 车载 CD 收纳架 v12
 // v10：① 隔板顶端正好到平顶顶面（LOADED_H=119），与顶面齐平；
 //      ② 所有斜板/左板深度改为 D，后边缘与右墙、平顶齐平。
 // v11：三块内部斜隔板前缘中点、半高处各开 D25 半圆凹槽，方便取 CD；
 //      凹槽圆柱轴线垂直于隔板板面（不是平行于底面），切口为 90°，不形成锐边。
-//      参数区沿用 v9（用户值：GLOVEBOX_H=120、CASE_T=12、CD_COUNT=3）。
+// v12：后挡板右边缘沿最右斜隔板右侧面切斜，和隔板体积融合；
+//      后挡板可用 ENABLE_BACK_WALL 开关；斜边止于隔板右侧面以内，不侵入右侧大三角收纳腔。
+//      参数区沿用用户值（GLOVEBOX_H=120、CASE_T=12、CD_COUNT=3），不要覆盖。
 // 书立式：CD 侧立、像书一样沿手套箱【宽度】并排；
 // 24mm 厚度沿宽度，125mm 盒盖深度沿前后，142mm 高度斜放。
 // 每张 CD 的侧面（142×24 的书脊面）朝前，从前方抽出。
@@ -149,10 +151,21 @@ module rack_body() {
     cd_fill();
 
 
-    // 后挡墙：只挡 CD 区，不伸进右侧收纳腔；
-    // 这样从前方看，收纳腔底部就是 3mm 底板，没有 15mm 高的“厚底板”。
-    translate([0, D - BACK_T, BASE_T - EMBED])
-        cube([BACK_W, BACK_T, BACK_H]);
+    // 后挡墙：只挡 CD 区，不伸进右侧收纳腔。
+    // 右边缘沿最右斜隔板的右侧面切斜，与隔板体积融合；
+    // 末端始终在隔板右侧面以内 0.5mm，不进入大三角收纳腔。
+    if (ENABLE_BACK_WALL) {
+        translate([0, D, 0])
+            rotate([90, 0, 0])
+                linear_extrude(height = BACK_T)
+                    polygon([
+                        [0, BASE_T - EMBED],
+                        [BACK_W, BASE_T - EMBED],
+                        [BACK_W + BACK_H * tan(PHI),
+                         BASE_T - EMBED + BACK_H],
+                        [0, BASE_T - EMBED + BACK_H]
+                    ]);
+    }
 
     // 右侧垂直墙：从底板到平顶
     translate([W - WALL_T, 0, BASE_T - EMBED])
@@ -215,6 +228,7 @@ EMBED           = 0.3;   // 板/墙嵌入底板；隔板底部再水平切平
 BACK_CLEAR      = 1.0;   // CD 后缘与后挡墙间隙
 BACK_T          = 3.0;   // 后挡墙厚
 BACK_H          = 15.0;  // 后挡墙高
+ENABLE_BACK_WALL = true; // 是否启用后部挡板
 WALL_T          = 3.0;   // 右侧垂直墙厚
 SIDE_MARGIN     = 0.3;   // 底板左右让边
 TOP_MARGIN      = 1.0;   // 平顶顶面到手套箱顶
