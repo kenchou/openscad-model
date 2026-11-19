@@ -19,7 +19,63 @@
 // 注意：参数区沿用用户当前值（GLOVEBOX_H=120、CASE_T=12 等），不要重置。
 // 参数在文件末尾；改 GLOVEBOX_H / CD_COUNT 即可。
 
+
+// ---------------- 参数（改这里） ----------------
+/* [手套箱与 CD] */
+// 手套箱净高（整体高度上限）
+GLOVEBOX_H      = 120;
+// CD 数量
+CD_COUNT        = 2;
+// CD盒高度
+CASE_L          = 142;
+// CD盒盖宽/深度
+CASE_W          = 125;
+// 双碟盒厚度（沿宽度）
+CASE_T          = 10;   // [5, 10, 24]
+
+/* [架体] */
+// 是否启用后部挡板
+ENABLE_BACK_WALL = true;
+// 隔板/侧板厚
+DIV_T           = 3.0;
+// 前缘半圆缺口半径（直径 25）
+NOTCH_R         = 12.5;
+// 底板厚
+BASE_T          = 3.0;
+// 底板在 CD 书脊前伸出的手指台
+BASE_FRONT      = -3.0;
+// 板/墙嵌入底板；隔板底部再水平切平
+EMBED           = 0.3;
+// CD 后缘与后挡墙间隙
+BACK_CLEAR      = 1.0;
+// 后挡墙厚
+BACK_T          = 3.0;
+// 后挡墙高
+BACK_H          = 15.0;
+// 右侧垂直墙厚
+WALL_T          = 3.0;
+// 底板左右让边
+SIDE_MARGIN     = 0.3;
+// 平顶顶面到手套箱顶
+TOP_MARGIN      = 1.0;
+// 平顶厚
+TOP_T           = 3.0;
+// CD 顶到平顶底面
+TOP_CLEAR       = 0.3;
+
+/* [Hidden] */
 $fn = 32;
+// 预览显示 CD 盒
+SHOW_CASES      = true;
+// 预览 CD 透明度：正视 1.0，等轴 0.3
+CASE_ALPHA      = 1.0;
+// 每侧取放间隙
+CASE_CLEAR      = 0.3;
+// 缺口切割圆柱长度（> 板厚）
+NOTCH_H         = DIV_T*2;
+// 隔板前端比 CD 书脊后退，露出书脊便于抽出
+DIV_FRONT_CLEAR = 4.0;
+
 
 // 一块竖直放置、绕 Y 轴倾斜的板。
 // t = 板厚（沿法向/宽度），d = 深度，l = 沿斜面的长度。
@@ -43,7 +99,7 @@ module divider_panel(t, d, l, x0, y0, notch = false) {
             // 半圆缺口：圆柱轴线沿隔板法向（局部 X），不是竖直方向。
             // 圆心在隔板前缘 y=0、高度 NOTCH_Z，半径 NOTCH_R；
             // 切口与板面成 90°，避免斜切形成薄刃。
-            translate([x0, y0, BASE_T - (EMBED + 2) + t * sin(PHI)])
+            #translate([x0, y0, BASE_T - (EMBED + 2) + t * sin(PHI)])
                 rotate([0, PHI, 0])
                     translate([t / 2, 0,
                         (NOTCH_Z - (BASE_T - (EMBED + 2) + t * sin(PHI))) / cos(PHI)])
@@ -208,34 +264,6 @@ module rack() {
 
 rack();
 
-// ---------------- 参数（改这里） ----------------
-/* [手套箱与 CD] */
-GLOVEBOX_H      = 120;   // 手套箱净高（整体高度上限）
-CD_COUNT        = 3;     // CD 数量
-CASE_L          = 142;   // 双碟盒高度
-CASE_W          = 125;   // 双碟盒盖宽/深度
-CASE_T          = 12;    // 双碟盒厚度（沿宽度）
-
-/* [架体] */
-CASE_CLEAR      = 0.3;   // 每侧取放间隙
-DIV_T           = 3.0;   // 隔板/侧板厚
-NOTCH_R         = 12.5;  // 前缘半圆缺口半径（直径 25）
-NOTCH_H         = 10.0;  // 缺口切割圆柱长度（> 板厚）
-DIV_FRONT_CLEAR = 4.0;   // 隔板前端比 CD 书脊后退，露出书脊便于抽出
-BASE_T          = 3.0;   // 底板厚
-BASE_FRONT      = 2.0;   // 底板在 CD 书脊前伸出的手指台
-EMBED           = 0.3;   // 板/墙嵌入底板；隔板底部再水平切平
-BACK_CLEAR      = 1.0;   // CD 后缘与后挡墙间隙
-BACK_T          = 3.0;   // 后挡墙厚
-BACK_H          = 15.0;  // 后挡墙高
-ENABLE_BACK_WALL = true; // 是否启用后部挡板
-WALL_T          = 3.0;   // 右侧垂直墙厚
-SIDE_MARGIN     = 0.3;   // 底板左右让边
-TOP_MARGIN      = 1.0;   // 平顶顶面到手套箱顶
-TOP_T           = 3.0;   // 平顶厚
-TOP_CLEAR       = 0.3;   // CD 顶到平顶底面
-SHOW_CASES      = true;  // 预览显示 CD 盒
-CASE_ALPHA      = 1.0;   // 预览 CD 透明度：正视 1.0，等轴 0.3
 
 /* [派生尺寸，不要改] */
 R       = sqrt(CASE_L * CASE_L + CASE_T * CASE_T);
