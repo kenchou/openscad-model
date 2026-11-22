@@ -1,14 +1,16 @@
-// 车载 CD 收纳架 v12
+// 车载 CD 收纳架 v13
 // v10：① 隔板顶端正好到平顶顶面（LOADED_H=119），与顶面齐平；
 //      ② 所有斜板/左板深度改为 D，后边缘与右墙、平顶齐平。
-// v11：三块内部斜隔板前缘中点、半高处各开 D25 半圆凹槽，方便取 CD；
+// v11：每块内部斜隔板前缘中点、半高处各开 D25 半圆凹槽，方便取 CD；
 //      凹槽圆柱轴线垂直于隔板板面（不是平行于底面），切口为 90°，不形成锐边。
 // v12：后挡板右边缘沿最右斜隔板右侧面切斜，和隔板体积融合；
 //      后挡板可用 ENABLE_BACK_WALL 开关；斜边止于隔板右侧面以内，不侵入右侧大三角收纳腔。
-//      参数区沿用用户值（GLOVEBOX_H=120、CASE_T=12、CD_COUNT=3），不要覆盖。
+// v13：右侧垂直墙整体左移 RIGHT_WALL_INSET（默认 7mm），减小总宽；
+//      最右隔板顶端在墙体内裁齐，墙体仍到顶并与隔板融合；用户参数未改。
+//      参数区沿用用户值（GLOVEBOX_H=120、CASE_T=10、CD_COUNT=2），不要覆盖。
 // 书立式：CD 侧立、像书一样沿手套箱【宽度】并排；
-// 24mm 厚度沿宽度，125mm 盒盖深度沿前后，142mm 高度斜放。
-// 每张 CD 的侧面（142×24 的书脊面）朝前，从前方抽出。
+// CASE_T 厚度沿宽度，125mm 盒盖深度沿前后，142mm 高度斜放。
+// 每张 CD 的侧面（142×CASE_T 的书脊面）朝前，从前方抽出。
 // v8：底部整块实心填充；右侧垂直墙 + 三角收纳腔；顶部平顶。
 //     所有斜隔板全高并插入平顶 1.5mm，与顶面融合；
 //     左侧沿斜面板平面切齐，并在左下做垂直切角，消除尖角；
@@ -16,7 +18,7 @@
 //     右三角收纳腔的底面即 3mm 底板，不再由填充抬高。
 // v9：斜隔板改为全深度 y=0..后挡墙+0.5，前端与平顶/底板齐平并体积融合；
 //     消除隔板前端 4mm 后退造成的顶部/底部“缝隙/缺口”。
-// 注意：参数区沿用用户当前值（GLOVEBOX_H=120、CASE_T=12 等），不要重置。
+// 注意：参数区沿用用户当前值（GLOVEBOX_H=120、CASE_T=10、CD_COUNT=2），不要重置。
 // 参数在文件末尾；改 GLOVEBOX_H / CD_COUNT 即可。
 
 
@@ -30,7 +32,7 @@ CD_COUNT        = 2;
 CASE_L          = 142;
 // CD盒盖宽/深度
 CASE_W          = 125;
-// 双碟盒厚度（沿宽度）
+// CD盒厚度（沿宽度）
 CASE_T          = 10;   // [5, 10, 24]
 
 /* [架体] */
@@ -54,6 +56,9 @@ BACK_T          = 3.0;
 BACK_H          = 15.0;
 // 右侧垂直墙厚
 WALL_T          = 3.0;
+// 右侧垂直墙整体左移量（0 = 原设计；越大总宽越小）
+// 当前 CD_COUNT/CASE_T 下约 10.7mm 为 CD 安全上限，默认取 7mm 留余量。
+RIGHT_WALL_INSET = 7.0;
 // 底板左右让边
 SIDE_MARGIN     = 0.3;
 // 平顶顶面到手套箱顶
@@ -185,14 +190,32 @@ module rack_body() {
     // 所有斜隔板全高、全深度：前端到 y=0，与平顶/底板前缘齐平；
     // 顶端插进平顶 1.5mm、底部坐进底板 0.3mm、后端进后挡墙 0.5mm。
     for (i = [1 : CD_COUNT]) {
-        divider_panel(
-            DIV_T,
-            DIV_D,
-            DIV_L,
-            divider_x0(i),
-            DIV_Y0,
-            notch = true
-        );
+        if (i == CD_COUNT && RIGHT_WALL_INSET > 0) {
+            // 右墙左移后，最右隔板顶端会伸到新墙外侧；
+            // 只裁这一块隔板的右上角，切口藏在 3mm 墙体内，
+            // 其余部分仍与右墙/平顶融合，不改变任何 CD 槽。
+            intersection() {
+                divider_panel(
+                    DIV_T,
+                    DIV_D,
+                    DIV_L,
+                    divider_x0(i),
+                    DIV_Y0,
+                    notch = true
+                );
+                translate([0, -1, 0])
+                    cube([W - 0.01, D + 2, LOADED_H + 1]);
+            }
+        } else {
+            divider_panel(
+                DIV_T,
+                DIV_D,
+                DIV_L,
+                divider_x0(i),
+                DIV_Y0,
+                notch = true
+            );
+        }
     }
     // 最左全高斜面板：左侧外轮廓的斜边
     divider_panel(
@@ -288,17 +311,24 @@ FILL_X0 = divider_x0(0) + DIV_T / cos(PHI) - 0.5;
 FILL_TOP = BASE_T + CASE_T * sin(PHI);
 // 后挡墙只做到最右隔板，避免在右收纳腔里形成一堵 15mm 高的“厚底板”
 BACK_W = divider_x0(CD_COUNT) + DIV_T / cos(PHI) - 0.5;
-// 最右全高斜隔板的右上角与右墙重叠 0.5，墙外皮为 W。
-W       = divider_x0(CD_COUNT) + DIV_T * cos(PHI)
+// 原设计（墙在最右）的墙外皮；v13 再整体左移 RIGHT_WALL_INSET。
+W_BASE  = divider_x0(CD_COUNT) + DIV_T * cos(PHI)
         + DIV_L * sin(PHI) + WALL_T - 0.5;
+W       = W_BASE - RIGHT_WALL_INSET;
 // 腔左壁与右墙内表面相交的高度；当前参数下腔是一个三角形
 CAV_BOTTOM = BASE_T - 0.5;
 CAV_MEET_Z = (BASE_T - EMBED)
            + (W - WALL_T - (divider_x0(CD_COUNT) + DIV_T / cos(PHI))) / tan(PHI);
 TOP_LEFT_X = LOADED_H * tan(PHI);
 RACK_H  = LOADED_H;
+// 最右 CD 的右上角（CD 外形在 X 方向的最右点），用于限制右墙左移量。
+CD_RIGHT_TOP = case_x0(CD_COUNT - 1)
+             + CASE_T * cos(PHI) + CASE_L * sin(PHI);
 
 assert(CD_COUNT >= 1, "CD_COUNT 至少为 1");
+assert(RIGHT_WALL_INSET >= 0, "右墙左移量不能为负");
+assert(W - WALL_T > CD_RIGHT_TOP + 0.2,
+       "右墙左移过多，会切到 CD；请减小 RIGHT_WALL_INSET");
 assert(NOTCH_R > 0, "缺口半径必须为正");
 assert(NOTCH_Z - NOTCH_R > BASE_T, "缺口下缘侵入底板");
 assert(NOTCH_Z + NOTCH_R < LOADED_H, "缺口上缘超出顶面");
@@ -314,7 +344,10 @@ assert(BACK_W > 0, "后挡墙宽度无效");
 
 echo(str("PHI = ", PHI, " deg (from vertical)"));
 echo(str("H_CASE = ", H_CASE, "  CD_TOP = ", CD_TOP, "  TOP_Z0 = ", TOP_Z0, "  LOADED_H = ", LOADED_H));
-echo(str("W = ", W, "  D = ", D, "  rack_H = ", RACK_H, "  (limit ", GLOVEBOX_H, ")"));
+echo(str("W = ", W, "  W_BASE = ", W_BASE, "  inset = ", RIGHT_WALL_INSET,
+         "  D = ", D, "  rack_H = ", RACK_H, "  (limit ", GLOVEBOX_H, ")"));
+echo(str("CD_RIGHT_TOP = ", CD_RIGHT_TOP,
+         "  wall inner clearance = ", W - WALL_T - CD_RIGHT_TOP));
 echo(str("PITCH = ", PITCH, "  DIV_L = ", DIV_L, "  TOP_LEFT_X = ", TOP_LEFT_X, "  LEFT_PANEL_X0 = ", LEFT_PANEL_X0));
 echo(str("DIV_L = ", DIV_L, "  LEFT_PANEL_L = ", LEFT_PANEL_L));
 echo(str("FILL_TOP = ", FILL_TOP, "  WALL_T = ", WALL_T));
