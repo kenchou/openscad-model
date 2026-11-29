@@ -14,24 +14,25 @@
 //   ② 白板对齐（BLANK_ALIGN，9 向）：把“整格+半格”这个可用区整体摆进去——
 //      贴前/后/左/右 → 可用区靠该边，白板全留在对面；
 //      选“中”       → 可用区整体居中，白板在两侧均分（环绕四周）。
-//      例外：居中要对半分的白板若窄于 2×PIN_END（12mm），半条放不下 X 销
-//      （槽会破出板边），此时把整条白板留在半格对侧、半格仍贴板边，
-//      并在控制台提示；宁可略不对称也要保证每块都能连。
 //
-// 分块与连接：
-//   半格与整格总是分开切缝（半格条单独出件，保证中间整格底板可以单独替换）；
-//   白板是纯填充，永远跟着相邻件走、不单独切缝、也不单独出件（它不计入件数）。
-//   所以每个方向只会出两块：整格块（贴边白板并进来）与半格条（若有半格）。
+// 分块与连接（白板按“在哪一侧”区别对待）：
+//   · 半格侧的白板：填缝用，并进半格条，看上去就是那一边的边框变粗。
+//     半格条本身单独出件（不含在计件里），所以中间整格区可以随时拿下来换。
+//   · 整格侧的白板：单独成一条，这样整格块永远是干净的 n×42 标准网格——
+//     拆下来就是一块正常的 Gridfinity 底板（例如 5×3 / 5×4）。
+//     白板条要能放 X 销（宽度 ≥ PIN_EDGE≈3.7），否则自动并到对面半格侧。
+//   · 没有半格的方向：两侧白板都算整格侧；若任一侧太窄就合成一条、
+//     还窄到放不下销就直接并进整格块（控制台会提示）。
 //   每块再按 BED_X / BED_Y 切到床上：件数取最少 ceil(跨度/床)，
 //   并把各段宽度尽量分匀，避免一片过大、一片过长而翘边。
 //   接缝处的单元格角点（网格交点）下方开 X 形半槽，相邻两块各占 X 的一半；
-//   装配后从底面插入单独打印的 X 形销。接缝离板边小于 PIN_EDGE（约 4.3）时不放销
+//   装配后从底面插入单独打印的 X 形销。接缝离板边小于 PIN_EDGE（约 3.7）时不放销
 //   （否则槽会开出板边）。
 //
 // 装配方法：把两块底板翻过来（底面朝上）拼好，把 X 销压进槽里，再整体翻回。
 //   销与槽留 0.1mm 总间隙（PIN_CLEAR=0.05/边，轻推即入）；嫌松可点胶，
 //   想靠摩擦固定把 PIN_CLEAR 改到 0 或 -0.02 做过盈，太紧可砂纸修配。
-//   销高 2.4，比槽浅 0.1，装好后销不露出底面，不会刮桌面。
+//   X 销外形 4.4×4.4、臂宽 1.6、销高 2.4（比 2.5 的槽浅 0.1），装好不露底面。
 //
 // 输出（[输出] 分组）：
 //   ASSEMBLY_PREVIEW 默认 true —— 打开文件/按 F5 就是装配好的整板，按块配色，
@@ -43,18 +44,26 @@
 //   · 半格按整格的同一套倒角/内缩参数做（21×42 或 21×21），bin 照样落得进去。
 //   · 白板不带凹槽、全厚实心，只用来补齐余量；n = floor(L/42) 取最多整格，
 //     所以余量 0~20 出不了半格（例如 300 → 7 整格，315 → 7 整格+半格）。
-//   · 白板条窄于 12mm 时不再对半切（道理同上），整条留在一侧。
-//   · 轻量化：每格地板挖洞，只留 2mm 边框（LW_RIB），bin 的脚仍落在边框上。
-//   · 四角 R 在“格角”处被自动限制到 ≤4（再大会把格角挖穿），
-//     在白板角上受角块尺寸限制；被限制时控制台会 echo 提示。
+//   · 白板永远不单独出件，所以居中时哪怕每侧只剩 2~3mm 也照常对半分。
+//   · 轻量化：整板高度降到 LW_T（默认 3.5），不再生成实心底板，底面全开，
+//     只留网格框架（相邻格的墙 + 外圈边），bin 的脚直接落到桌面上、框架只做定位。
+//     网格墙自下而上收窄（格与格之间 4.3 → 0.65），没有悬垂，可以直接平打；
+//     底面是 X 销槽开口（槽深 2.5，需 LW_T ≥ 2.9）。
+//   · 相邻两格之间不留刀口尖脊：顶开口每侧内缩 RIDGE_EFF/2，两格之间就是一条 RIDGE_EFF 宽的平脊。
+//     默认 RIDGE_W=0.65 就是标准 bin 的兼容上限（bin 的脚在板顶面 z=5.45 处宽 41.25mm，
+//     脊再宽会顶住 45° 脚撑、把 bin 整块抬起）；想更宽就把 RIDGE_W 调大，RIDGE_FIT=true
+//     会自动收到 0.65 并 echo 说明，设 RIDGE_FIT=false 可强行做更宽、代价是 bin 悬空约 (RIDGE_W-0.65)×1.4mm。
+//   · 四角 R 在“格角”处被自动限制到 ≤4（再大会把格角挖穿）；白板角不限制
+//     （圆角是在整块拼好后从板角减一个圆角，白板再窄也只是被切掉一个角）。
+//     被限制时控制台会 echo 提示。
 //   · 每个方向至少要有一整格（42mm），否则该方向无法分块，会 assert 报错。
 // ============================================================
 
 /* [底板尺寸] */
 // 底板总宽 X（mm）
-PLATE_X = 300;
+PLATE_X = 210;
 // 底板总深 Y（mm）
-PLATE_Y = 258;
+PLATE_Y = 320;
 
 /* [半格对齐] */
 // 半格贴着整格块的哪条边（余量够 21 时才有半格；没有居中，半格只会在一侧）
@@ -64,9 +73,19 @@ HALF_ALIGN = "FL"; // [FL:左+前, FR:右+前, BL:左+后, BR:右+后]
 // “整格+半格”的可用区贴向哪边；选“中”则可用区整体居中、白板两侧均分
 BLANK_ALIGN = "CC"; // [FL:前左, FC:前中, FR:前右, CL:左中, CC:正中, CR:右中, BL:后左, BC:后中, BR:后右]
 
+/* [单元格] */
+// 相邻两格之间顶面的平脊宽度（mm）：把 0.04 的刀口尖脊削成一条平脊，好打印也不刮手
+// 0.65 = 标准 bin 的兼容上限；想要 1.4 这类更宽的平台，把下面 RIDGE_FIT 设为 false
+RIDGE_W = 0.65;
+// 强制兼容标准 bin：脊太宽会顶住 bin 的脚，需要时自动收到上限（RIDGE_MAX=0.65）
+// 关掉它就能做任意宽（geometry 上能做，但标准 bin 会卡住、悬空）
+RIDGE_FIT = true;
+
 /* [轻量化] */
-// 去掉每格底面的地板，只留 2mm 边框（省料，bin 仍落在边框上）
+// 开启后不生成实心底板，只剩网格框架（底面全开，bin 的脚落到桌面）
 LIGHTWEIGHT = true;
+// 轻量版总高（mm）：必须大于 X 销槽深 2.5，否则槽会开穿顶面
+LW_T = 3.5;
 
 /* [四角圆角 R] */
 // 前左角半径（mm）
@@ -101,21 +120,33 @@ POCKET_INSET = 2.85;          // 凹槽地板每侧内缩
 POCKET_BOT_CHAM = 0.7;        // 凹槽底倒角
 POCKET_MID = 1.8;             // 凹槽直段
 POCKET_R = 4.0;               // 凹槽角 R
-TOP_GAP = 0.02;               // 顶开口每侧再内缩，避免相邻格共面布尔
+
+// ---- 顶面格脊（相邻两格之间的平脊）----
+// 标准 bin 的脚在板顶面（z=5.45）处宽 41.25（实测 STL：脚底 35.55 → z2.6 处 37.15 → 顶 41.5），
+// 顶开口一旦小于 41.25+间隙，bin 的 45° 脚撑就会卡在脊上、整块 bin 被顶起来。
+BIN_FOOT_TOP = 41.25;
+RIDGE_MAX = PITCH - BIN_FOOT_TOP - 0.10;   // 0.65，板顶面每侧仍留 0.05 间隙
+RIDGE_EFF = RIDGE_FIT ? min(RIDGE_W, RIDGE_MAX) : RIDGE_W;
+TOP_GAP = RIDGE_EFF / 2;      // 顶开口每侧内缩 = 半条平脊
 
 // ---- 轻量化 ----
-LW_RIB = 2.0;                 // 地板开洞后保留的边框宽度
+PLATE_T_EFF = LIGHTWEIGHT ? LW_T : PLATE_T;  // 轻量版只有网格框架
+POCKET_DZ = PLATE_T - PLATE_T_EFF;           // 口袋整体下移量：轻量版保住顶面剖面
 
 // ---- X 形销 ----
-PIN_SPAN = 7.5;               // X 总跨度
-PIN_ARM = 2.2;                // 臂宽
+// 用户定的外形：X 销外接方框 4.4×4.4、臂宽 1.6。实现为一个加号旋转 45°：
+// 旋转后外框 = (加号臂长 + 臂宽)/√2，所以臂长 = PIN_SPAN×√2 − PIN_ARM。
+PIN_SPAN = 4.4;               // X 销外形（外接方框边长）
+PIN_ARM = 1.6;                // 臂宽
+PIN_XLEN = PIN_SPAN * sqrt(2) - PIN_ARM; // 加号臂长（≈4.62）
 PIN_DEPTH = 2.5;              // 槽深（从底面往上）
 PIN_CLEAR = 0.05;             // 单边配合间隙（总间隙 2×）
-PIN_REACH = PIN_SPAN / 2 + PIN_CLEAR + 0.3; // 槽最大外伸半径（含间隙余量）
+PIN_R_MAX = PIN_SPAN / sqrt(2) + PIN_CLEAR; // 槽最远处到销心的半径（外接框对角）
+PIN_REACH = PIN_R_MAX + 0.3;  // 判断某块要不要开这个槽的外扩距离
 PIN_HEIGHT = PIN_DEPTH - 0.1; // 销高
 PIN_END = 6;                  // 销位沿缝距板外边界的最小距离
-PIN_EDGE = PIN_SPAN / 2 + PIN_CLEAR + 0.5; // 接缝距板外边界的最小距离（槽外伸后仍留 0.5）
-PIN_GAP = 16;                 // 同一条缝上销的最小间距
+PIN_EDGE = PIN_R_MAX + 0.5;   // 接缝距板外边界的最小距离（槽外伸后仍留 0.5）
+PIN_GAP = 12;                 // 同一条缝上销的最小间距
 
 // ---- 其它 ----
 ARC_SEG = 16;                 // 圆角每 90° 分段数
@@ -133,26 +164,38 @@ function clean(segs) = [for (s = segs) if (s[1] > 1e-6) s];
 //   half_at_min：半格贴在整格块的最小坐标一侧（true）还是最大坐标一侧（false）
 //   blank_mode ：可用区贴边位置——MIN=贴小坐标边（白板全在大坐标侧）、
 //                MAX=贴大坐标边、CENTER=可用区居中（白板两侧均分）
-function axis_layout(T, half_at_min, blank_mode) =
+// 单个方向的布置。返回 [segs, fate_min, fate_max]，fate ∈ "half"/"own"/"grid"/"none"：
+//   "half" = 白板与半格相邻 → 并进半格条（填充用，任意窄都行）
+//   "own"  = 整格侧的白板 → 单独成条（宽 ≥ PIN_EDGE，缝上能开 X 销槽）
+//   "grid" = 连单独成条都放不下销 → 并进整格块（控制台提示，整格块不再"纯净"）
+//   "none" = 该侧没有白板
+function layout_axis(T, half_at_min, blank_mode) =
     let(n = floor(T / PITCH + 1e-6),
         r = T - n * PITCH,
         has_half = (r >= HALF_W - 1e-6),
         m = max(0, has_half ? r - HALF_W : r),
+        wl0 = (blank_mode == "MIN") ? 0 : (blank_mode == "CENTER") ? m / 2 : m,
+        wr0 = (blank_mode == "MAX") ? 0 : (blank_mode == "CENTER") ? m / 2 : m,
+        pl_half = has_half && wl0 > 1e-6 && half_at_min,
+        pr_half = has_half && wr0 > 1e-6 && !half_at_min,
+        ok_l = wl0 < 1e-6 || pl_half || wl0 >= PIN_EDGE - 1e-6,
+        ok_r = wr0 < 1e-6 || pr_half || wr0 >= PIN_EDGE - 1e-6,
+        // 整格侧的窄白板挪到半格侧；没有半格时两侧合成一条（放 MAX 侧）
+        to_left = !ok_r && pl_half,
+        to_both_right = (!ok_l || !ok_r) && !has_half,
+        to_right = !ok_l && !to_both_right,
+        wl = to_left ? wl0 + wr0 : to_both_right ? 0 : to_right ? 0 : wl0,
+        wr = to_left ? 0 : to_both_right ? wl0 + wr0 : to_right ? wr0 + wl0 : wr0,
+        into_grid = !has_half && (wl + wr) > 1e-6 && (wl + wr) < PIN_EDGE - 1e-6,
+        fate_l = into_grid ? "grid" : (wl > 1e-6 ? (pl_half ? "half" : "own") : "none"),
+        fate_r = into_grid ? "grid" : (wr > 1e-6 ? (pr_half ? "half" : "own") : "none"),
         grid = [for (i = [0 : n - 1]) ["grid", PITCH]],
         block = !has_half ? grid
               : half_at_min ? concat([["half", HALF_W]], grid)
                             : concat(grid, [["half", HALF_W]]),
-        // 居中要“对半分”，但半条白板窄于 PIN_END 时放不下 X 销（槽会破出板边），
-        // 这时把整条白板留在半格对侧，半格仍贴板边；宁可不对称也要保证能连。
-        split_ok = (m >= 2 * PIN_END - 1e-6),
-        mode = (blank_mode == "CENTER" && !split_ok)
-               ? ((!has_half || half_at_min) ? "MIN" : "MAX")
-               : blank_mode,
-        pad_l = (mode == "MAX") ? [["blank", m]]
-              : (mode == "CENTER") ? [["blank", m / 2]] : [],
-        pad_r = (mode == "MIN") ? [["blank", m]]
-              : (mode == "CENTER") ? [["blank", m / 2]] : [])
-    clean(concat(pad_l, block, pad_r));
+        segs = concat(wl > 1e-6 ? [["blank", wl]] : [], block,
+                      wr > 1e-6 ? [["blank", wr]] : []))
+    [clean(segs), fate_l, fate_r];
 
 function prefix_sums(ws, i = 0, acc = 0) =
     (i >= len(ws)) ? [acc] : concat([acc], prefix_sums(ws, i + 1, acc + ws[i]));
@@ -189,15 +232,18 @@ function ranges(start, b, ks, i = 0, acc = []) =
 
 function seg_is_cell(s) = (s[0] == "grid" || s[0] == "half");
 
+function sumv(v, i = 0) = (i >= len(v)) ? 0 : v[i] + sumv(v, i + 1);
+
 function seg_sum(segs, t, i = 0, a = 0) =
     (i >= len(segs)) ? a : seg_sum(segs, t, i + 1, (segs[i][0] == t) ? a + segs[i][1] : a);
 
 function is_cell(ci, rj) = seg_is_cell(COLS[ci]) && seg_is_cell(ROWS[rj]);
 
 // 四角 R 的物理上限：格角（有凹槽）≤ POCKET_R=4，否则凹槽顶面会从板角凿穿；
-// 白板角没有凹槽，只要 ≤ 角块自身短边即可（单个圆角可以吃满整条短边）。
-function clamp_corner(R, w, h, c) =
-    min(max(R, 0), c ? min(POCKET_R, R) : min(w, h));
+// 白板角没有凹槽，可以随意放大（圆角只是从板角切掉一块，不会把白板切断）。
+// 圆角是“整块拼完之后在板角减一个圆角”实现的（见 corner_cut），不再受角块尺寸限制；
+// 只有格角（该角上有口袋）需要夹到 POCKET_R，否则圆角会啃进口袋的倒角。
+function clamp_corner(R, c) = min(max(R, 0), c ? min(POCKET_R, R) : R);
 
 function thin(lst, gap, i = 0, last = -1e9, out = []) =
     (i >= len(lst)) ? out
@@ -310,8 +356,10 @@ Y_BLANK_MODE = (BLANK_ALIGN == "FL" || BLANK_ALIGN == "FC" || BLANK_ALIGN == "FR
              : (BLANK_ALIGN == "BL" || BLANK_ALIGN == "BC" || BLANK_ALIGN == "BR") ? "MAX"
              : "CENTER";
 
-COLS = axis_layout(PLATE_X, X_HALF_MIN, X_BLANK_MODE);
-ROWS = axis_layout(PLATE_Y, Y_HALF_MIN, Y_BLANK_MODE);
+LAX = layout_axis(PLATE_X, X_HALF_MIN, X_BLANK_MODE);
+LAY = layout_axis(PLATE_Y, Y_HALF_MIN, Y_BLANK_MODE);
+COLS = LAX[0];
+ROWS = LAY[0];
 NCOL = len(COLS);
 NROW = len(ROWS);
 POSX = prefix_sums([for (c = COLS) c[1]]);
@@ -321,30 +369,45 @@ GCI = [for (i = [0 : NCOL - 1]) if (COLS[i][0] == "grid") i];
 GRI = [for (i = [0 : NROW - 1]) if (ROWS[i][0] == "grid") i];
 assert(len(GCI) > 0, "X 方向不足 42mm，放不下完整单元格，请加大尺寸");
 assert(len(GRI) > 0, "Y 方向不足 42mm，放不下完整单元格，请加大尺寸");
-// 分块规则（用户要求）：白板跟着相邻件走、绝不单独出件，也不计入件数；
-// 半格与整格总是分开切缝，但半格条不计入“件数”优化；只对整格块做
-// “最少件 + 各段宽度尽量相等”的打印床分割。
-// 于是每个方向只会出两块：整格块（贴边白板并进来）、半格条（半格列/行 + 贴它的白板）。
+assert(!LIGHTWEIGHT || LW_T >= PIN_DEPTH + 0.4,
+       "LW_T 太矮：X 销槽深 2.5，轻量版总高至少 2.9，否则槽会开穿顶面");
+// 分块规则（用户 m01398 定案）：
+//   · 半格侧的白板 = 填缝，并进半格条（那一边的边框变粗）；半格条自己单独出件、不计件数。
+//   · 整格侧的白板 = 单独成条（能放销才成条），于是整格块永远是干净的 n×42 标准网格，
+//     拆下来拿到别处就是一块正常 Gridfinity 底板（例如 5×3 / 5×4）。
+//   · 放不下销的整格侧白板，在 layout_axis 里就被挪到半格侧（或并进整格块）。
 HALFXI = [for (i = [0 : NCOL - 1]) if (COLS[i][0] == "half") i];
 HALFYI = [for (j = [0 : NROW - 1]) if (ROWS[j][0] == "half") j];
 XH = len(HALFXI) > 0 ? HALFXI[0] : -1;
 YH = len(HALFYI) > 0 ? HALFYI[0] : -1;
-// 半格条吃掉“外侧”可能存在的白板（白板永远跟着半格，不单独切分）
+XPL = COLS[0][0] == "blank";
+XPR = COLS[NCOL - 1][0] == "blank";
+YPL = ROWS[0][0] == "blank";
+YPR = ROWS[NROW - 1][0] == "blank";
+// 半格条吃掉相邻的半格侧白板
 XH0 = (XH > 0 && COLS[XH - 1][0] == "blank") ? XH - 1 : XH;
 XH1 = (XH >= 0 && XH < NCOL - 1 && COLS[XH + 1][0] == "blank") ? XH + 1 : XH;
 YH0 = (YH > 0 && ROWS[YH - 1][0] == "blank") ? YH - 1 : YH;
 YH1 = (YH >= 0 && YH < NROW - 1 && ROWS[YH + 1][0] == "blank") ? YH + 1 : YH;
-// 整格块 = 除半格条以外的全部行列（贴边白板列/行并进来）
-MX0 = (XH < 0) ? 0 : (XH0 == 0) ? XH1 + 1 : 0;
-MX1 = (XH < 0) ? NCOL - 1 : (XH0 == 0) ? NCOL - 1 : XH0 - 1;
-MY0 = (YH < 0) ? 0 : (YH0 == 0) ? YH1 + 1 : 0;
-MY1 = (YH < 0) ? NROW - 1 : (YH0 == 0) ? NROW - 1 : YH0 - 1;
+// 整格块范围：默认只取整格列/行；只有“并进整格块”的白板才吃到板边
+XGR0 = (XPL && LAX[1] == "grid") ? 0 : GCI[0];
+XGR1 = (XPR && LAX[2] == "grid") ? NCOL - 1 : GCI[len(GCI) - 1];
+YGR0 = (YPL && LAY[1] == "grid") ? 0 : GRI[0];
+YGR1 = (YPR && LAY[2] == "grid") ? NROW - 1 : GRI[len(GRI) - 1];
 
 MODULES = [
-    [MX0, MX1, MY0, MY1],                                  // 整格块（白板并入）
-    if (XH >= 0) [XH0, XH1, MY0, MY1],                      // X 半格条（白板行归它）
-    if (YH >= 0) [0, NCOL - 1, YH0, YH1]                    // Y 半格条（全宽，吃掉四角）
+    [XGR0, XGR1, YGR0, YGR1],                                   // 整格块（纯网格，可独立替换）
+    if (XH >= 0) [XH0, XH1, YGR0, YGR1],                        // X 半格条（含半格侧白板）
+    if (YH >= 0) [0, NCOL - 1, YH0, YH1],                       // Y 半格条（全宽，吃掉四角）
+    if (XPL && LAX[1] == "own") [0, 0, YGR0, YGR1],             // X 整格侧白板条
+    if (XPR && LAX[2] == "own") [NCOL - 1, NCOL - 1, YGR0, YGR1],
+    if (YPL && LAY[1] == "own") [0, NCOL - 1, 0, 0],            // Y 整格侧白板条
+    if (YPR && LAY[2] == "own") [0, NCOL - 1, NROW - 1, NROW - 1]
 ];
+// 自检：所有模块的面积必须正好铺满底板
+MOD_AREA = sumv([for (m = MODULES) (POSX[m[1] + 1] - POSX[m[0]]) * (POSY[m[3] + 1] - POSY[m[2]])]);
+assert(abs(MOD_AREA - PLATE_X * PLATE_Y) < 1e-3,
+       str("内部错误：分块面积 ", MOD_AREA, " ≠ 底板面积 ", PLATE_X * PLATE_Y));
 
 CUTX_MOD = [for (m = MODULES) bed_cuts_from(POSX, m[0], m[1] + 1, BED_X)];
 CUTY_MOD = [for (m = MODULES) bed_cuts_from(POSY, m[2], m[3] + 1, BED_Y)];
@@ -359,19 +422,21 @@ PIECES = [
 XB = [for (i = [1 : NCOL - 1]) POSX[i]];
 YB = [for (i = [1 : NROW - 1]) POSY[i]];
 
-// 四角有效半径：网格角 ≤4（再大会把格角挖穿），空白角受角块尺寸限制
-R_FL_EFF = clamp_corner(R_FL, POSX[1] - POSX[0], POSY[1] - POSY[0], is_cell(0, 0));
-R_FR_EFF = clamp_corner(R_FR, POSX[NCOL] - POSX[NCOL - 1], POSY[1] - POSY[0],
-                        is_cell(NCOL - 1, 0));
-R_BL_EFF = clamp_corner(R_BL, POSX[1] - POSX[0], POSY[NROW] - POSY[NROW - 1],
-                        is_cell(0, NROW - 1));
-R_BR_EFF = clamp_corner(R_BR, POSX[NCOL] - POSX[NCOL - 1], POSY[NROW] - POSY[NROW - 1],
-                        is_cell(NCOL - 1, NROW - 1));
+// 四角有效半径：格角（该角上有口袋）上限 POCKET_R，否则按用户值（圆角靠布尔减法，
+// 不再受白板条宽度限制——白板条再窄，圆角也只是从它身上切掉一个角，不会断开）
+R_FL_EFF = clamp_corner(R_FL, is_cell(0, 0));
+R_FR_EFF = clamp_corner(R_FR, is_cell(NCOL - 1, 0));
+R_BL_EFF = clamp_corner(R_BL, is_cell(0, NROW - 1));
+R_BR_EFF = clamp_corner(R_BR, is_cell(NCOL - 1, NROW - 1));
 
-if (R_FL > R_FL_EFF + 1e-6) echo(str("R_FL 被限制为 ", R_FL_EFF, "（格角上限 ", POCKET_R, "；空白角上限 角块短边）"));
-if (R_FR > R_FR_EFF + 1e-6) echo(str("R_FR 被限制为 ", R_FR_EFF, "（格角上限 ", POCKET_R, "；空白角上限 角块短边）"));
-if (R_BL > R_BL_EFF + 1e-6) echo(str("R_BL 被限制为 ", R_BL_EFF, "（格角上限 ", POCKET_R, "；空白角上限 角块短边）"));
-if (R_BR > R_BR_EFF + 1e-6) echo(str("R_BR 被限制为 ", R_BR_EFF, "（格角上限 ", POCKET_R, "；空白角上限 角块短边）"));
+if (R_FL > R_FL_EFF + 1e-6) echo(str("R_FL 被限制为 ", R_FL_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
+if (R_FR > R_FR_EFF + 1e-6) echo(str("R_FR 被限制为 ", R_FR_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
+if (R_BL > R_BL_EFF + 1e-6) echo(str("R_BL 被限制为 ", R_BL_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
+if (R_BR > R_BR_EFF + 1e-6) echo(str("R_BR 被限制为 ", R_BR_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
+if (RIDGE_W > RIDGE_EFF + 1e-6)
+    echo(str("格脊宽由 ", RIDGE_W, " 限制为 ", RIDGE_EFF,
+             "：标准 bin 的脚在板顶面处宽 ", BIN_FOOT_TOP,
+             "mm，再宽会卡住 bin、整块被顶起（想强制请把 RIDGE_FIT 设为 false）"));
 
 OFFS = pack();
 ALLPINS_RAW = concat([for (pi = [0 : len(PIECES) - 1]) for (p = piece_pins(pi)) p]);
@@ -379,14 +444,6 @@ ALLPINS = sparsify(vsort(dedupe(ALLPINS_RAW)), PIN_GAP);
 
 echo(str("底板 ", PLATE_X, " × ", PLATE_Y, "；X 段: ", [for (c = COLS) c], "；Y 段: ", [for (r = ROWS) r]));
 echo(str("分块 ", len(PIECES), " 块，尺寸: ", [for (p = PIECES) [PW(p), PH(p)]]));
-CENTER_WAIVED_X = (X_BLANK_MODE == "CENTER") && seg_sum(COLS, "blank") > 1e-6
-                   && seg_sum(COLS, "blank") < 2 * PIN_END - 1e-6;
-CENTER_WAIVED_Y = (Y_BLANK_MODE == "CENTER") && seg_sum(ROWS, "blank") > 1e-6
-                   && seg_sum(ROWS, "blank") < 2 * PIN_END - 1e-6;
-if (CENTER_WAIVED_X || CENTER_WAIVED_Y)
-    echo(str("提示: 白板余量不足 ", 2 * PIN_END, "mm，不居中——整条白板留在可用区对侧",
-             "（半条太窄放不下 X 销，且白板本来就不单独切缝）"));
-
 echo(str("半格: X ", (len([for (c = COLS) if (c[0] == "half") c]) > 0) ? "有" : "无（余量 < 21）",
          "；Y ", (len([for (r = ROWS) if (r[0] == "half") r]) > 0) ? "有" : "无（余量 < 21）",
          "；白板 X ", seg_sum(COLS, "blank"), " / Y ", seg_sum(ROWS, "blank")));
@@ -409,11 +466,20 @@ module rr2d(w, d, r) {
 module tile_slab(ci, rj) {
     x0 = POSX[ci]; x1 = POSX[ci + 1];
     y0 = POSY[rj]; y1 = POSY[rj + 1];
-    rfl = (ci == 0 && rj == 0) ? R_FL_EFF : 0;
-    rfr = (ci == NCOL - 1 && rj == 0) ? R_FR_EFF : 0;
-    rbr = (ci == NCOL - 1 && rj == NROW - 1) ? R_BR_EFF : 0;
-    rbl = (ci == 0 && rj == NROW - 1) ? R_BL_EFF : 0;
-    linear_extrude(PLATE_T) polygon(rrect_pts(x0, y0, x1, y1, rfl, rfr, rbr, rbl));
+    // 只画直角块：四角的 R 在 piece() 里用 corner_cut 统一减掉，
+    // 这样圆角不受“角块只有 2.5mm 宽”之类的尺寸限制（老的逐块圆角会被 rr2d 静默夹小）。
+    linear_extrude(PLATE_T_EFF) translate([x0, y0]) square([x1 - x0, y1 - y0]);
+}
+
+// 在板角减一个 R 圆角：sx/sy 指角朝内的方向
+module corner_cut(cx, cy, sx, sy, R) {
+    if (R > 1e-6)
+        translate([cx, cy]) scale([sx, sy]) translate([0, 0, -1])
+            linear_extrude(PLATE_T_EFF + 2)
+                difference() {
+                    square([R + 0.05, R + 0.05]);
+                    translate([R, R]) circle(r = R, $fn = 4 * ARC_SEG);
+                }
 }
 
 module pocket_cell(ci, rj) {
@@ -423,10 +489,12 @@ module pocket_cell(ci, rj) {
     w0 = w - 2 * POCKET_INSET;  d0 = d - 2 * POCKET_INSET;
     w1 = w0 + 2 * POCKET_BOT_CHAM; d1 = d0 + 2 * POCKET_BOT_CHAM;
     w2 = w - 2 * TOP_GAP; d2 = d - 2 * TOP_GAP;
-    z0 = FLOOR_T;
+    // 轻量版 = 标准底板“顶部 LW_T 厚”的那一层：口袋整体下移 POCKET_DZ，
+    // 于是顶开口仍是 42-2×TOP_GAP，底部那段落在板外＝底面全开（无地板）。
+    z0 = FLOOR_T - POCKET_DZ;
     z1 = z0 + POCKET_BOT_CHAM;
     z2 = z1 + POCKET_MID;
-    z3 = PLATE_T;
+    z3 = PLATE_T - POCKET_DZ;
     translate([x0 + w / 2, y0 + d / 2, 0]) {
         hull() {
             translate([0, 0, z0]) linear_extrude(0.02) rr2d(w0, d0, POCKET_R);
@@ -441,18 +509,6 @@ module pocket_cell(ci, rj) {
     }
 }
 
-module floor_cut(ci, rj) {
-    x0 = POSX[ci]; y0 = POSY[rj];
-    w = POSX[ci + 1] - x0;
-    d = POSY[rj + 1] - y0;
-    wo = w - 2 * POCKET_INSET - 2 * LW_RIB;
-    do = d - 2 * POCKET_INSET - 2 * LW_RIB;
-    ro = POCKET_R - LW_RIB;
-    if (wo > 2 && do > 2)
-        translate([x0 + w / 2, y0 + d / 2, -1])
-            linear_extrude(FLOOR_T + 1.02) rr2d(wo, do, ro);
-}
-
 module x_shape(span, arm) {
     rotate(45) union() {
         square([span, arm], center = true);
@@ -463,12 +519,12 @@ module x_shape(span, arm) {
 module x_groove(px, py) {
     translate([px, py, -0.5])
         linear_extrude(PIN_DEPTH + 0.5)
-            offset(delta = PIN_CLEAR) x_shape(PIN_SPAN, PIN_ARM);
+            offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM);
 }
 
 module x_pin() {
     linear_extrude(PIN_HEIGHT)
-        offset(delta = -PIN_CLEAR) x_shape(PIN_SPAN, PIN_ARM);
+        offset(delta = -PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM);
 }
 
 module piece(pi) {
@@ -477,11 +533,15 @@ module piece(pi) {
         union() {
             for (ci = [p[0] : p[1]]) for (rj = [p[2] : p[3]]) tile_slab(ci, rj);
         }
+        // 四个板角：只减本块覆盖到的那个（角上可能只有一条白板边，无所谓，照样切圆角）
+        for (c = [[0, 0, 1, 1, R_FL_EFF], [PLATE_X, 0, -1, 1, R_FR_EFF],
+                  [0, PLATE_Y, 1, -1, R_BL_EFF], [PLATE_X, PLATE_Y, -1, -1, R_BR_EFF]])
+            if (c[4] > 1e-6)
+                if (c[0] > POSX[p[0]] - 1e-6 && c[0] < POSX[p[1] + 1] + 1e-6
+                    && c[1] > POSY[p[2]] - 1e-6 && c[1] < POSY[p[3] + 1] + 1e-6)
+                    corner_cut(c[0], c[1], c[2], c[3], c[4]);
         for (ci = [p[0] : p[1]]) for (rj = [p[2] : p[3]])
             if (is_cell(ci, rj)) pocket_cell(ci, rj);
-        if (LIGHTWEIGHT)
-            for (ci = [p[0] : p[1]]) for (rj = [p[2] : p[3]])
-                if (is_cell(ci, rj)) floor_cut(ci, rj);
         for (q = ALLPINS)
             if (q[0] > POSX[p[0]] - PIN_REACH && q[0] < POSX[p[1] + 1] + PIN_REACH
                 && q[1] > POSY[p[2]] - PIN_REACH && q[1] < POSY[p[3] + 1] + PIN_REACH)
@@ -502,7 +562,7 @@ if (ASSEMBLY_PREVIEW) {
         color(COLORS[pi % len(COLORS)]) piece(pi);
 } else if (PART == "pins") {
     for (i = [0 : len(ALLPINS) - 1])
-        translate([(i % 10) * 12, floor(i / 10) * 12, 0]) x_pin();
+        translate([(i % 10) * 8, floor(i / 10) * 8, 0]) x_pin();
 } else {
     // 打印排布：各块按 LAYOUT_GAP 平铺，直接导 STL 给切片器
     for (pi = [0 : len(PIECES) - 1])
