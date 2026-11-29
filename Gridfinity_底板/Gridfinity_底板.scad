@@ -37,8 +37,13 @@
 // 输出（[输出] 分组）：
 //   ASSEMBLY_PREVIEW 默认 true —— 打开文件/按 F5 就是装配好的整板，按块配色，
 //     可以一眼看布局、半格与白板位置、接缝、四角 R、底面 X 槽（底面在下方，转一下视角）。
-//   要导出 STL 时：把 ASSEMBLY_PREVIEW 设为 false，再用 PART 选
-//     print（分块平铺，切片器用）/ pins（X 形销阵列）。
+//   输出：底板分块与 X 销**总是全部生成**，只有一个开关决定它们摆在哪——
+//     ASSEMBLY_PREVIEW = true  → 装配位置（原位拼好，销插在底面槽里；可直接导 STL）
+//     ASSEMBLY_PREVIEW = false → 导出排布（底板按 LAYOUT_GAP 平铺，销阵列排在底板下方）
+//   装配位置下各块按 EXPORT_GAP（默认 0.05mm）沿行列微量错开，导出的模型是
+//     “拼好的位置 + 分离的体”，切片软件用「分割成对象」即可拆开；EXPORT_GAP=0
+//     则严格贴合，但重合顶点会被焊成整体、拆不开（销也会顶不到槽壁，因为
+//     底板错开量与销的额外收缩量都由 EXPORT_GAP 驱动）。
 //
 // 局部细节：
 //   · 半格按整格的同一套倒角/内缩参数做（21×42 或 21×21），bin 照样落得进去。
@@ -104,10 +109,14 @@ BED_X = 250;
 BED_Y = 250;
 
 /* [输出] */
-// 组装预览（默认打开：一打开文件就是装配好的整板效果，方便看布局、接缝和圆角；导出 STL 时关掉）
+// 部件摆在哪：true = 装配位置（原位拼好、看效果/整体出图），
+//   false = 导出排布位置（底板平铺到床上、销排成阵列，给切片器用）。
 ASSEMBLY_PREVIEW = true;
-// 导出内容（仅在关闭上面“组装预览”后生效）
-PART = "print"; // [print:底板(分块打印排布), pins:X形销]
+// 组装/导出时各块之间错开多少。0 = 严丝合缝（好看，但切片软件会把相邻块的
+// 重合顶点焊成一个整体、"分割成对象"失效）；>0 = 整块沿行列方向微量错开，
+// 每道缝留这么宽的空隙，切片器就能干净地拆成多个对象。
+EXPORT_GAP = 0.05;
+// 所有部件（底板分块 + X 销）总是全部生成，没有“只出某几种”的开关。
 
 /* [Hidden] */
 // ---- 标准尺寸 ----
@@ -418,6 +427,19 @@ PIECES = [
             for (yr = ranges(MODULES[mi][2], MODULES[mi][3], CUTY_MOD[mi]))
                 [xr[0], xr[1], yr[0], yr[1]]
 ];
+// 组装错开用：把“整块沿行列方向各错开 EXPORT_GAP”，使相邻块之间每道缝都留出空隙
+// （严丝合缝时切片软件会把两侧重合的顶点焊成一个体，"分割成对象"就失效了）。
+// 名次 = 比本块起始格线更小的、互不相同的起始格线个数；相邻块名次必差 1 → 缝必留空隙。
+function first_start(i) =
+    len([for (k = [0 : i - 1]) if (abs(POSX[PIECES[k][0]] - POSX[PIECES[i][0]]) < 1e-6) k]) == 0;
+function first_start_y(i) =
+    len([for (k = [0 : i - 1]) if (abs(POSY[PIECES[k][2]] - POSY[PIECES[i][2]]) < 1e-6) k]) == 0;
+X_STARTS = [for (i = [0 : len(PIECES) - 1]) if (first_start(i)) POSX[PIECES[i][0]]];
+Y_STARTS = [for (i = [0 : len(PIECES) - 1]) if (first_start_y(i)) POSY[PIECES[i][2]]];
+function xrank(pi) = len([for (v = X_STARTS) if (v < POSX[PIECES[pi][0]] - 1e-6) v]);
+function yrank(pi) = len([for (v = Y_STARTS) if (v < POSY[PIECES[pi][2]] - 1e-6) v]);
+XRANK_MAX = len(X_STARTS) - 1;
+YRANK_MAX = len(Y_STARTS) - 1;
 
 XB = [for (i = [1 : NCOL - 1]) POSX[i]];
 YB = [for (i = [1 : NROW - 1]) POSY[i]];
@@ -451,9 +473,11 @@ echo(str("X 形销 ", len(ALLPINS), " 个"));
 if (len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 0)
     echo(str("注意: 有 ", len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]),
              " 块没有连接销（白板条太窄，X 销会破出板边）；需要时可加大尺寸或把白板并进整格块"));
-echo(str("当前输出: ", ASSEMBLY_PREVIEW ? "组装预览（导出 STL 请把 ASSEMBLY_PREVIEW 设为 false）"
-                                         : (PART == "pins" ? "X 形销阵列" : "分块打印排布")));
-
+echo(str("输出: ", ASSEMBLY_PREVIEW ? "装配位置" : "导出排布",
+         "（分块 ", len(PIECES), " 块 + X 销 ", len(ALLPINS), " 个，总是全部生成）"));
+if (ASSEMBLY_PREVIEW)
+    echo("提示: 销插在底板底面的槽里，从正上方看不见，转到仰视/斜下角度才看得到");
+echo(str("提示: 装配位置下各块已按 EXPORT_GAP=", EXPORT_GAP, " 微错开，导出的 STL 可被切片软件“分割成对象”"));
 // ============================================================
 // 模块
 // ============================================================
@@ -522,9 +546,9 @@ module x_groove(px, py) {
             offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM);
 }
 
-module x_pin() {
+module x_pin(extra = 0) {
     linear_extrude(PIN_HEIGHT)
-        offset(delta = -PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM);
+        offset(delta = -PIN_CLEAR - extra) x_shape(PIN_XLEN, PIN_ARM);
 }
 
 module piece(pi) {
@@ -556,16 +580,39 @@ module piece(pi) {
 COLORS = [[0.95, 0.80, 0.75], [0.78, 0.87, 0.80], [0.75, 0.83, 0.95],
           [0.95, 0.90, 0.70], [0.88, 0.78, 0.93], [0.80, 0.92, 0.92]];
 
+// 组装态下单块的位置：按行列名次沿 EXPORT_GAP 微错开（0 时严格贴合）
+module asm_piece(pi) {
+    translate([EXPORT_GAP * (xrank(pi) - XRANK_MAX / 2),
+               EXPORT_GAP * (yrank(pi) - YRANK_MAX / 2), 0]) piece(pi);
+}
+// 底板错开后，销要额外收缩这么多才保证不顶槽壁
+PIN_MAXOFF = EXPORT_GAP * max(XRANK_MAX, YRANK_MAX) / 2;
+
+PIN_COLOR = [0.98, 0.82, 0.20];
+
+// 底板分块与 X 销总是全部生成，只有“摆在哪”一个维度：
+//   ASSEMBLY_PREVIEW = true  → 装配位置（原位拼好，销插在底面槽里）
+//   ASSEMBLY_PREVIEW = false → 导出排布（底板按 LAYOUT_GAP 平铺，销阵列排在底板下方）
+// 装配位置下底板按 EXPORT_GAP 错开，销要同步内收，否则会顶到槽壁
+PIN_EXTRA = ASSEMBLY_PREVIEW ? PIN_MAXOFF : 0;
+// 导出排布里，销阵列排在底板分块下方，避免和底板重叠
+LAYOUT_DEPTH = max([for (pi = [0 : len(PIECES) - 1]) OFFS[pi][1] + PH(PIECES[pi])]);
+PIN_ARRAY_Y = LAYOUT_DEPTH + LAYOUT_GAP;
+
 if (ASSEMBLY_PREVIEW) {
-    // 组装预览：各块原位拼好、按块配色，X 槽在底面（销不画，避免挡住槽口）
+    // 装配位置：各块原位拼好（按 EXPORT_GAP 微错开，导出可被切片器分割成对象）
     for (pi = [0 : len(PIECES) - 1])
-        color(COLORS[pi % len(COLORS)]) piece(pi);
-} else if (PART == "pins") {
-    for (i = [0 : len(ALLPINS) - 1])
-        translate([(i % 10) * 8, floor(i / 10) * 8, 0]) x_pin();
+        color(COLORS[pi % len(COLORS)]) asm_piece(pi);
+    // 销插在底板底面的槽里：从正上方看不到，要转到仰视/斜下角度
+    color(PIN_COLOR)
+        for (q = ALLPINS)
+            translate([q[0], q[1], 0]) x_pin(PIN_EXTRA);
 } else {
-    // 打印排布：各块按 LAYOUT_GAP 平铺，直接导 STL 给切片器
+    // 导出排布：底板按 LAYOUT_GAP 平铺，销按 10 列阵列排在下方
     for (pi = [0 : len(PIECES) - 1])
         translate([OFFS[pi][0] - POSX[PIECES[pi][0]], OFFS[pi][1] - POSY[PIECES[pi][2]]])
             piece(pi);
+    color(PIN_COLOR)
+        for (i = [0 : len(ALLPINS) - 1])
+            translate([(i % 10) * 8, PIN_ARRAY_Y + floor(i / 10) * 8, 0]) x_pin();
 }
