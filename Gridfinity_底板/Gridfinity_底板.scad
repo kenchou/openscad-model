@@ -46,8 +46,15 @@
 //   装配视图里靠 EXPORT_GAP 在**物体之间**留缝，不改任何零件尺寸。
 //   装配位置下各块按 EXPORT_GAP（默认 0.05mm）沿行列微量错开，导出的模型是
 //     “拼好的位置 + 分离的体”，切片软件用「分割成对象」即可拆开；EXPORT_GAP=0
-//     则严格贴合，但重合顶点会被焊成整体、拆不开（销也会顶不到槽壁，因为
-//     底板错开量与销的额外收缩量都由 EXPORT_GAP 驱动）。
+//     则严格贴合，但重合顶点会被焊成整体、拆不开。
+//
+// 让“切下来的块”也能当独立板用（两个开关，默认都关，关着就是严丝合缝的整板）：
+//   · EDGE_SLOTS —— 板的外四边也按格角开 X 槽（槽心正好在板边上，只切板内那半）。
+//     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板；
+//     代价是单独用时板底一圈有半槽印。销数会相应增加，echo 里报“含四边通用槽 N 个”。
+//   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，用与整板一致的板角 R。
+//     这样每一块单独拿出来都是四角带圆的对称底板；代价是拼成整板时，
+//     接缝两端和四块交汇处会出现 1/4 圆缺口（要不要用取决于你更常用整板还是单块）。
 //
 // 局部细节：
 //   · 半格按整格的同一套倒角/内缩参数做（21×42 或 21×21），bin 照样落得进去。
@@ -105,6 +112,14 @@ R_FR = 4;
 R_BL = 4;
 // 后右角半径（mm）
 R_BR = 4;
+
+/* [连接件] */
+// 四边也开连接槽（通用型）：每块板的**外边界**上也按格角切 X 槽（只切板内那半），
+//   这样任意一块（哪怕是从大板上切下来的）都能和另一块同样的板对接、插销连起来。
+EDGE_SLOTS = false;
+// 切割边（接缝）上的两个角也做圆角：打开后每一块独立拿出来都是四角带 R 的标准
+//   Gridfinity 底板，形状对称；代价是拼成整板时接缝两端/交叉处会出现 1/4 圆缺口。
+SEAM_ROUND = false;
 
 /* [打印床] */
 // 打印床 X 尺寸（mm）
@@ -465,21 +480,42 @@ if (RIDGE_W > RIDGE_EFF + 1e-6)
              "：标准 bin 的脚在板顶面处宽 ", BIN_FOOT_TOP,
              "mm，再宽会卡住 bin、整块被顶起（想强制请把 RIDGE_FIT 设为 false）"));
 
+// 角落在哪个象限 → 取哪个板角的 R（用于接缝角：让每块独立时四角 R 与整板一致）
+function corner_R_at(x, y) =
+    (x < PLATE_X / 2 - 1e-6)
+        ? ((y < PLATE_Y / 2 - 1e-6) ? R_FL_EFF : R_BL_EFF)
+        : ((y < PLATE_Y / 2 - 1e-6) ? R_FR_EFF : R_BR_EFF);
+
 OFFS = pack();
 ALLPINS_RAW = concat([for (pi = [0 : len(PIECES) - 1]) for (p = piece_pins(pi)) p]);
 ALLPINS = sparsify(vsort(dedupe(ALLPINS_RAW)), PIN_GAP);
+
+// 通用型：板的外边界（四条边）上再按格角开一圈槽，两块同样的板对接即可插销连起来。
+// 槽心正好落在板边上，所以每块只切到板内的那一半；对接后两半合成一个完整 X 槽。
+EDGEPINS_RAW = concat(
+    [for (v = YB) if (v >= PIN_EDGE - 1e-6 && v <= PLATE_Y - PIN_EDGE + 1e-6) [0, v]],
+    [for (v = YB) if (v >= PIN_EDGE - 1e-6 && v <= PLATE_Y - PIN_EDGE + 1e-6) [PLATE_X, v]],
+    [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, 0]],
+    [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, PLATE_Y]]);
+EDGEPINS = EDGE_SLOTS ? sparsify(vsort(dedupe(EDGEPINS_RAW)), PIN_GAP) : [];
+GROOVEPINS = EDGE_SLOTS ? dedupe(vsort(concat(ALLPINS, EDGEPINS))) : ALLPINS;
 
 echo(str("底板 ", PLATE_X, " × ", PLATE_Y, "；X 段: ", [for (c = COLS) c], "；Y 段: ", [for (r = ROWS) r]));
 echo(str("分块 ", len(PIECES), " 块，尺寸: ", [for (p = PIECES) [PW(p), PH(p)]]));
 echo(str("半格: X ", (len([for (c = COLS) if (c[0] == "half") c]) > 0) ? "有" : "无（余量 < 21）",
          "；Y ", (len([for (r = ROWS) if (r[0] == "half") r]) > 0) ? "有" : "无（余量 < 21）",
          "；白板 X ", seg_sum(COLS, "blank"), " / Y ", seg_sum(ROWS, "blank")));
-echo(str("X 形销 ", len(ALLPINS), " 个"));
+echo(str("X 形销 ", len(GROOVEPINS), " 个",
+         EDGE_SLOTS ? str("（含四边通用槽 ", len(EDGEPINS), " 个）") : ""));
 if (len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 0)
     echo(str("注意: 有 ", len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]),
              " 块没有连接销（白板条太窄，X 销会破出板边）；需要时可加大尺寸或把白板并进整格块"));
 echo(str("输出: ", ASSEMBLY_PREVIEW ? "装配位置" : "导出排布",
-         "（分块 ", len(PIECES), " 块 + X 销 ", len(ALLPINS), " 个，总是全部生成）"));
+         "（分块 ", len(PIECES), " 块 + X 销 ", len(GROOVEPINS), " 个，总是全部生成）"));
+if (SEAM_ROUND)
+    echo("提示: SEAM_ROUND 已开——每块独立拿出来四角都是 R 圆角，代价是拼成整板时接缝两端/交叉处有 1/4 圆缺口");
+if (EDGE_SLOTS)
+    echo("提示: EDGE_SLOTS 已开——板外四边也开了连接槽，两块同样的板对接即可插销连成更大的板");
 if (ASSEMBLY_PREVIEW)
     echo(str("提示: X 销单独排在底板右侧（x≥", PLATE_X + LAYOUT_GAP, "），保持原尺寸，不做装配缩放"));
 echo(str("提示: 装配位置下各块已按 EXPORT_GAP=", EXPORT_GAP, " 微错开，导出的 STL 可被切片软件“分割成对象”"));
@@ -557,22 +593,33 @@ module x_pin() {
     linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM);
 }
 
+// 单个角的圆角：板角无条件切；接缝角要 SEAM_ROUND；窄条上把 R 收到短边一半以内
+module corner_cut_at(c, pw, ph) {
+    at_plate = (abs(c[0]) < 1e-6 || abs(c[0] - PLATE_X) < 1e-6)
+               && (abs(c[1]) < 1e-6 || abs(c[1] - PLATE_Y) < 1e-6);
+    R0 = corner_R_at(c[0], c[1]);
+    R = at_plate ? R0 : min(R0, min(pw, ph) / 2 - 1e-6);
+    if (R > 1e-6 && (at_plate || SEAM_ROUND)) corner_cut(c[0], c[1], c[2], c[3], R);
+}
+
 module piece(pi) {
     p = PIECES[pi];
+    pw = POSX[p[1] + 1] - POSX[p[0]];
+    ph = POSY[p[3] + 1] - POSY[p[2]];
     difference() {
         union() {
             for (ci = [p[0] : p[1]]) for (rj = [p[2] : p[3]]) tile_slab(ci, rj);
         }
-        // 四个板角：只减本块覆盖到的那个（角上可能只有一条白板边，无所谓，照样切圆角）
-        for (c = [[0, 0, 1, 1, R_FL_EFF], [PLATE_X, 0, -1, 1, R_FR_EFF],
-                  [0, PLATE_Y, 1, -1, R_BL_EFF], [PLATE_X, PLATE_Y, -1, -1, R_BR_EFF]])
-            if (c[4] > 1e-6)
-                if (c[0] > POSX[p[0]] - 1e-6 && c[0] < POSX[p[1] + 1] + 1e-6
-                    && c[1] > POSY[p[2]] - 1e-6 && c[1] < POSY[p[3] + 1] + 1e-6)
-                    corner_cut(c[0], c[1], c[2], c[3], c[4]);
+        // 圆角：板角总是切（按该角自己的 R）；接缝角只有 SEAM_ROUND 时才切，
+        // 让每块单独用时也是四角带 R 的对称板。R 按“角落在哪个象限”取对应的板角 R。
+        for (c = [[POSX[p[0]], POSY[p[2]], 1, 1],
+                  [POSX[p[1] + 1], POSY[p[2]], -1, 1],
+                  [POSX[p[0]], POSY[p[3] + 1], 1, -1],
+                  [POSX[p[1] + 1], POSY[p[3] + 1], -1, -1]])
+            corner_cut_at(c, pw, ph);
         for (ci = [p[0] : p[1]]) for (rj = [p[2] : p[3]])
             if (is_cell(ci, rj)) pocket_cell(ci, rj);
-        for (q = ALLPINS)
+        for (q = GROOVEPINS)
             if (q[0] > POSX[p[0]] - PIN_REACH && q[0] < POSX[p[1] + 1] + PIN_REACH
                 && q[1] > POSY[p[2]] - PIN_REACH && q[1] < POSY[p[3] + 1] + PIN_REACH)
                 x_groove(q[0], q[1]);
@@ -604,7 +651,7 @@ PIN_ARRAY_Y = LAYOUT_DEPTH + LAYOUT_GAP;
 // 销阵列（10 列、8mm 间距），x0/y0 是阵列原点
 module pin_array(x0, y0) {
     color(PIN_COLOR)
-        for (i = [0 : len(ALLPINS) - 1])
+        for (i = [0 : len(GROOVEPINS) - 1])
             translate([x0 + (i % 10) * 8, y0 + floor(i / 10) * 8, 0]) x_pin();
 }
 
