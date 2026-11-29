@@ -51,7 +51,8 @@
 // 让“切下来的块”也能当独立板用（两个开关，默认都关，关着就是严丝合缝的整板）：
 //   · EDGE_SLOTS —— 板的外四边也按格角开 X 槽（槽心正好在板边上，只切板内那半）。
 //     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板；
-//     代价是单独用时板底一圈有半槽印。销数会相应增加，echo 里报“含四边通用槽 N 个”。
+//     代价是单独用时板底一圈有半槽印。只开槽、不额外配销：销数始终按本板实际接缝数出，
+//     echo 会报“四边通用槽另开 N 个、不配销”，要拼接时自己按需多印几个。
 //   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，用与整板一致的板角 R。
 //     这样每一块单独拿出来都是四角带圆的对称底板；代价是拼成整板时，
 //     接缝两端和四块交汇处会出现 1/4 圆缺口（要不要用取决于你更常用整板还是单块）。
@@ -116,6 +117,7 @@ R_BR = 4;
 /* [连接件] */
 // 四边也开连接槽（通用型）：每块板的**外边界**上也按格角切 X 槽（只切板内那半），
 //   这样任意一块（哪怕是从大板上切下来的）都能和另一块同样的板对接、插销连起来。
+//   注意：只开槽、**不额外配销**——销数始终按本板实际接缝算，要拼两块时自己多印几个。
 EDGE_SLOTS = false;
 // 切割边（接缝）上的两个角也做圆角：打开后每一块独立拿出来都是四角带 R 的标准
 //   Gridfinity 底板，形状对称；代价是拼成整板时接缝两端/交叉处会出现 1/4 圆缺口。
@@ -498,6 +500,8 @@ EDGEPINS_RAW = concat(
     [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, 0]],
     [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, PLATE_Y]]);
 EDGEPINS = EDGE_SLOTS ? sparsify(vsort(dedupe(EDGEPINS_RAW)), PIN_GAP) : [];
+// 开槽用：内部接缝 + （可选）四边通用槽；但**打印的销只按实际接缝数出**，
+// 四边通用槽不配销——需要把两块板拼起来时，再单独多印几个销即可。
 GROOVEPINS = EDGE_SLOTS ? dedupe(vsort(concat(ALLPINS, EDGEPINS))) : ALLPINS;
 
 echo(str("底板 ", PLATE_X, " × ", PLATE_Y, "；X 段: ", [for (c = COLS) c], "；Y 段: ", [for (r = ROWS) r]));
@@ -505,13 +509,13 @@ echo(str("分块 ", len(PIECES), " 块，尺寸: ", [for (p = PIECES) [PW(p), PH
 echo(str("半格: X ", (len([for (c = COLS) if (c[0] == "half") c]) > 0) ? "有" : "无（余量 < 21）",
          "；Y ", (len([for (r = ROWS) if (r[0] == "half") r]) > 0) ? "有" : "无（余量 < 21）",
          "；白板 X ", seg_sum(COLS, "blank"), " / Y ", seg_sum(ROWS, "blank")));
-echo(str("X 形销 ", len(GROOVEPINS), " 个",
-         EDGE_SLOTS ? str("（含四边通用槽 ", len(EDGEPINS), " 个）") : ""));
+echo(str("X 形销 ", len(ALLPINS), " 个（按实际接缝数）",
+         EDGE_SLOTS ? str("；四边通用槽另开 ", len(EDGEPINS), " 个、不配销") : ""));
 if (len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 0)
     echo(str("注意: 有 ", len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]),
              " 块没有连接销（白板条太窄，X 销会破出板边）；需要时可加大尺寸或把白板并进整格块"));
 echo(str("输出: ", ASSEMBLY_PREVIEW ? "装配位置" : "导出排布",
-         "（分块 ", len(PIECES), " 块 + X 销 ", len(GROOVEPINS), " 个，总是全部生成）"));
+         "（分块 ", len(PIECES), " 块 + X 销 ", len(ALLPINS), " 个，总是全部生成）"));
 if (SEAM_ROUND)
     echo("提示: SEAM_ROUND 已开——每块独立拿出来四角都是 R 圆角，代价是拼成整板时接缝两端/交叉处有 1/4 圆缺口");
 if (EDGE_SLOTS)
@@ -651,7 +655,7 @@ PIN_ARRAY_Y = LAYOUT_DEPTH + LAYOUT_GAP;
 // 销阵列（10 列、8mm 间距），x0/y0 是阵列原点
 module pin_array(x0, y0) {
     color(PIN_COLOR)
-        for (i = [0 : len(GROOVEPINS) - 1])
+        for (i = [0 : len(ALLPINS) - 1])
             translate([x0 + (i % 10) * 8, y0 + floor(i / 10) * 8, 0]) x_pin();
 }
 
