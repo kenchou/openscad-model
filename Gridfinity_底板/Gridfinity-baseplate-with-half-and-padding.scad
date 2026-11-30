@@ -53,7 +53,8 @@
 //     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板；
 //     代价是单独用时板底一圈有半槽印。只开槽、不额外配销：销数始终按本板实际接缝数出，
 //     echo 会报“四边通用槽另开 N 个、不配销”，要拼接时自己按需多印几个。
-//   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，用与整板一致的板角 R。
+//   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，统一用 SEAM_R（默认 4，规范里底板
+//     外轮廓圆角就是 4.0）。它和四个板角 R 是两码事：板角 R 只管拼好后整板的四个外角。
 //     这样每一块单独拿出来都是四角带圆的对称底板；代价是拼成整板时，
 //     接缝两端和四块交汇处会出现 1/4 圆缺口（要不要用取决于你更常用整板还是单块）。
 //
@@ -78,9 +79,9 @@
 
 /* [底板尺寸] */
 // 底板总宽 X（mm）
-PLATE_X = 210;
+PLATE_X = 158;
 // 底板总深 Y（mm）
-PLATE_Y = 320;
+PLATE_Y = 234;
 
 /* [半格对齐] */
 // 半格贴着整格块的哪条边（余量够 21 时才有半格；没有居中，半格只会在一侧）
@@ -122,6 +123,10 @@ EDGE_SLOTS = false;
 // 切割边（接缝）上的两个角也做圆角：打开后每一块独立拿出来都是四角带 R 的标准
 //   Gridfinity 底板，形状对称；代价是拼成整板时接缝两端/交叉处会出现 1/4 圆缺口。
 SEAM_ROUND = false;
+// 接缝圆角半径（mm）。与上面四个板角 R **无关**：板角 R 只管整板（拼好后）的四个外角，
+//   接缝角统一用这个值，这样某一边把 R 调大时不会把接缝处也带歪。
+//   规范里底板外轮廓圆角是 4.0mm，所以默认 4。
+SEAM_R = 4;
 
 /* [打印床] */
 // 打印床 X 尺寸（mm）
@@ -517,7 +522,7 @@ if (len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 
 echo(str("输出: ", ASSEMBLY_PREVIEW ? "装配位置" : "导出排布",
          "（分块 ", len(PIECES), " 块 + X 销 ", len(ALLPINS), " 个，总是全部生成）"));
 if (SEAM_ROUND)
-    echo("提示: SEAM_ROUND 已开——每块独立拿出来四角都是 R 圆角，代价是拼成整板时接缝两端/交叉处有 1/4 圆缺口");
+    echo(str("提示: SEAM_ROUND 已开——接缝角统一 R=", SEAM_R, "（与四个板角 R 无关），代价是拼成整板时接缝两端/交叉处有 1/4 圆缺口"));
 if (EDGE_SLOTS)
     echo("提示: EDGE_SLOTS 已开——板外四边也开了连接槽，两块同样的板对接即可插销连成更大的板");
 if (ASSEMBLY_PREVIEW)
@@ -597,12 +602,14 @@ module x_pin() {
     linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM);
 }
 
-// 单个角的圆角：板角无条件切；接缝角要 SEAM_ROUND；窄条上把 R 收到短边一半以内
+// 单个角的圆角：板角按该角自己的 R 无条件切；接缝角在 SEAM_ROUND 时统一用 SEAM_R；
+//   窄条上把 R 收到短边一半以内
 module corner_cut_at(c, pw, ph) {
     at_plate = (abs(c[0]) < 1e-6 || abs(c[0] - PLATE_X) < 1e-6)
                && (abs(c[1]) < 1e-6 || abs(c[1] - PLATE_Y) < 1e-6);
-    R0 = corner_R_at(c[0], c[1]);
-    R = at_plate ? R0 : min(R0, min(pw, ph) / 2 - 1e-6);
+    R = at_plate
+          ? corner_R_at(c[0], c[1])
+          : min(SEAM_R, min(pw, ph) / 2 - 1e-6);
     if (R > 1e-6 && (at_plate || SEAM_ROUND)) corner_cut(c[0], c[1], c[2], c[3], R);
 }
 
