@@ -71,9 +71,11 @@
 //     默认 RIDGE_W=0.65 就是标准 bin 的兼容上限（bin 的脚在板顶面 z=5.45 处宽 41.25mm，
 //     脊再宽会顶住 45° 脚撑、把 bin 整块抬起）；想更宽就把 RIDGE_W 调大，RIDGE_FIT=true
 //     会自动收到 0.65 并 echo 说明，设 RIDGE_FIT=false 可强行做更宽、代价是 bin 悬空约 (RIDGE_W-0.65)×1.4mm。
-//   · 四角 R 在“格角”处被自动限制到 ≤4（再大会把格角挖穿）；白板角不限制
-//     （圆角是在整块拼好后从板角减一个圆角，白板再窄也只是被切掉一个角）。
-//     被限制时控制台会 echo 提示。
+//   · 四角 R 四个角各自独立，规范值是 4.0mm；允许做成非标准值（比如为匹配抽屉圆角做到 8）。
+//     圆角是整块拼好后从板角减出来的，所以任何 R 都做得出来；但如果这个角是**格角**、
+//     四周又没有白边缓冲，R>4 就会啃掉格子顶面的边缘（R≳7 开始碰到凹槽边），
+//     该格角变成非标准、bin 在那里少一块支撑——这种情况控制台会 echo 警告，但**照样按你给的值生成**。
+//     有白边时则看白边够不够：白边比 R 窄也会警告（圆角会切进相邻格子）。
 //   · 每个方向至少要有一整格（42mm），否则该方向无法分块，会 assert 报错。
 // ============================================================
 
@@ -106,6 +108,8 @@ LIGHTWEIGHT = true;
 LW_T = 3.5;
 
 /* [四角圆角 R] */
+// Gridfinity 规范的外轮廓圆角是 4.0。四个角各自独立，也可以填非标准值（例如为了贴抽屉圆角做到 8），
+//   圆角是在整块拼好后从板角减出来的，所以任何值都做得出来；只是超出规范时该角就不再是标准底板。
 // 前左角半径（mm）
 R_FL = 4;
 // 前右角半径（mm）
@@ -275,11 +279,11 @@ function seg_sum(segs, t, i = 0, a = 0) =
 
 function is_cell(ci, rj) = seg_is_cell(COLS[ci]) && seg_is_cell(ROWS[rj]);
 
-// 四角 R 的物理上限：格角（有凹槽）≤ POCKET_R=4，否则凹槽顶面会从板角凿穿；
-// 白板角没有凹槽，可以随意放大（圆角只是从板角切掉一块，不会把白板切断）。
-// 圆角是“整块拼完之后在板角减一个圆角”实现的（见 corner_cut），不再受角块尺寸限制；
-// 只有格角（该角上有口袋）需要夹到 POCKET_R，否则圆角会啃进口袋的倒角。
-function clamp_corner(R, c) = min(max(R, 0), c ? min(POCKET_R, R) : R);
+// 四角 R 不再做上限夹取：允许非标准值（比如为匹配抽屉圆角把某两个角做到 8）。
+// 圆角是“整块拼完之后在板角减一个圆角”实现的（见 corner_cut），所以它本身总能做出来；
+// 只是当这个角是格角、又没有白边缓冲时，R 超过规范 4.0 会啃掉格子顶面的圆环/凹槽边，
+// 该格角就变成非标准（bin 在那里失去支撑）——这种情况会在下面 echo 警告，但**照样按你给的值生成**。
+function clamp_corner(R, c = true) = max(R, 0);
 
 function thin(lst, gap, i = 0, last = -1e9, out = []) =
     (i >= len(lst)) ? out
@@ -471,17 +475,36 @@ YRANK_MAX = len(Y_STARTS) - 1;
 XB = [for (i = [1 : NCOL - 1]) POSX[i]];
 YB = [for (i = [1 : NROW - 1]) POSY[i]];
 
-// 四角有效半径：格角（该角上有口袋）上限 POCKET_R，否则按用户值（圆角靠布尔减法，
-// 不再受白板条宽度限制——白板条再窄，圆角也只是从它身上切掉一个角，不会断开）
-R_FL_EFF = clamp_corner(R_FL, is_cell(0, 0));
-R_FR_EFF = clamp_corner(R_FR, is_cell(NCOL - 1, 0));
-R_BL_EFF = clamp_corner(R_BL, is_cell(0, NROW - 1));
-R_BR_EFF = clamp_corner(R_BR, is_cell(NCOL - 1, NROW - 1));
+// 四角有效半径：按用户给的值（允许非标准，用来匹配抽屉圆角）；只有负值收到 0。
+R_FL_EFF = clamp_corner(R_FL);
+R_FR_EFF = clamp_corner(R_FR);
+R_BL_EFF = clamp_corner(R_BL);
+R_BR_EFF = clamp_corner(R_BR);
 
-if (R_FL > R_FL_EFF + 1e-6) echo(str("R_FL 被限制为 ", R_FL_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
-if (R_FR > R_FR_EFF + 1e-6) echo(str("R_FR 被限制为 ", R_FR_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
-if (R_BL > R_BL_EFF + 1e-6) echo(str("R_BL 被限制为 ", R_BL_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
-if (R_BR > R_BR_EFF + 1e-6) echo(str("R_BR 被限制为 ", R_BR_EFF, "（格角上有口袋，上限 ", POCKET_R, "）"));
+// 每个角位置上“能用来吸收圆角”的白边宽度（沿 X / Y；格/半格不算白边）
+BLANK_W_L = (COLS[0][0] == "blank") ? COLS[0][1] : 0;
+BLANK_W_R = (COLS[NCOL - 1][0] == "blank") ? COLS[NCOL - 1][1] : 0;
+BLANK_W_F = (ROWS[0][0] == "blank") ? ROWS[0][1] : 0;
+BLANK_W_B = (ROWS[NROW - 1][0] == "blank") ? ROWS[NROW - 1][1] : 0;
+
+// 圆角超出规范、而角上又没空间时的警告（只警告，不改几何——仍按你给的值生成）
+module warn_corner(nm, R, cell, bwx, bwy) {
+    if (R > POCKET_R + 1e-6) {
+        if (cell)
+            echo(str("警告: ", nm, " = ", R, " 大于规范的 ", POCKET_R,
+                     "，且该角落在一个格子上、四周没有白边缓冲：圆角会啃掉该格角顶面的边缘",
+                     "（R 越大越多，约 R≥7 就开始碰到凹槽边），这个格角就变成非标准、bin 在那里少一块支撑。",
+                     "要保持标准就只能用 ", POCKET_R, "、或者在该角留出白边；已按 ", R, " 生成。"));
+        else if (R > min(bwx, bwy) + 1e-6)
+            echo(str("警告: ", nm, " = ", R, " 大于该角的白边（X ", bwx, " / Y ", bwy,
+                     "）：圆角会切进相邻格子、吃掉它们的边。要标准就得留出至少 ", R,
+                     " 的白边，或把 R 调回 ", POCKET_R, "；已按 ", R, " 生成。"));
+    }
+}
+warn_corner("R_FL", R_FL_EFF, is_cell(0, 0), BLANK_W_L, BLANK_W_F);
+warn_corner("R_FR", R_FR_EFF, is_cell(NCOL - 1, 0), BLANK_W_R, BLANK_W_F);
+warn_corner("R_BL", R_BL_EFF, is_cell(0, NROW - 1), BLANK_W_L, BLANK_W_B);
+warn_corner("R_BR", R_BR_EFF, is_cell(NCOL - 1, NROW - 1), BLANK_W_R, BLANK_W_B);
 if (RIDGE_W > RIDGE_EFF + 1e-6)
     echo(str("格脊宽由 ", RIDGE_W, " 限制为 ", RIDGE_EFF,
              "：标准 bin 的脚在板顶面处宽 ", BIN_FOOT_TOP,
