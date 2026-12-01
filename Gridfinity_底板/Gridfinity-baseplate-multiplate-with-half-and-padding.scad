@@ -50,8 +50,10 @@
 //     保持 0 就是“什么都不渲染”，这样上传 PMM 不会多出几何。
 //
 // 让“切下来的块”也能当独立板用（两个开关，默认都关，关着就是严丝合缝的整板）：
-//   · EDGE_SLOTS —— 板的外四边也按格角开 X 槽（槽心正好在板边上，只切板内那半）。
-//     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板；
+//   · EDGE_SLOTS —— 只在**整格与板边相接的边**上按格角开 X 槽（槽心正好在板边上，只切板内那半）。
+//     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板。
+//     白板条和半格是填缝用的，不参与对接：整条边是白板/半格时那条边不开槽，
+//     白板/半格与整格的分界处也不开，避免在填充条上留下多余的半槽。
 //     代价是单独用时板底一圈有半槽印。只开槽、不额外配销：销数始终按本板实际接缝数出，
 //     echo 会报“四边通用槽另开 N 个、不配销”，要拼接时自己按需多印几个。
 //   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，统一用 SEAM_R（默认 4，规范里底板
@@ -615,13 +617,24 @@ function corner_R_at(x, y) =
 ALLPINS_RAW = concat([for (pi = [0 : len(PIECES) - 1]) for (p = piece_pins(pi)) p]);
 ALLPINS = sparsify(vsort(dedupe(ALLPINS_RAW)), PIN_GAP);
 
-// 通用型：板的外边界（四条边）上再按格角开一圈槽，两块同样的板对接即可插销连起来。
+// 通用型：只在**整格（42）与板边相接的那些边**上按格角开半槽，两块同样的板对接即可插销连起来。
 // 槽心正好落在板边上，所以每块只切到板内的那一半；对接后两半合成一个完整 X 槽。
+// 白板条和半格是填缝用的，不参与对接：整条边是白板/半格时这一边不开槽，
+// 白板/半格与整格的分界处也不开（否则会在填充条上留下多余的半槽）。
+//   判据：①这条边最外侧的段必须是 grid；②开槽位置两侧的段必须都是 grid。
 EDGEPINS_RAW = concat(
-    [for (v = YB) if (v >= PIN_EDGE - 1e-6 && v <= PLATE_Y - PIN_EDGE + 1e-6) [0, v]],
-    [for (v = YB) if (v >= PIN_EDGE - 1e-6 && v <= PLATE_Y - PIN_EDGE + 1e-6) [PLATE_X, v]],
-    [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, 0]],
-    [for (u = XB) if (u >= PIN_EDGE - 1e-6 && u <= PLATE_X - PIN_EDGE + 1e-6) [u, PLATE_Y]]);
+    [for (k = [1 : NROW - 1])
+        if ((COLS[0][0] == "grid") && ROWS[k - 1][0] == "grid" && ROWS[k][0] == "grid"
+            && POSY[k] >= PIN_EDGE - 1e-6 && POSY[k] <= PLATE_Y - PIN_EDGE + 1e-6) [0, POSY[k]]],
+    [for (k = [1 : NROW - 1])
+        if ((COLS[NCOL - 1][0] == "grid") && ROWS[k - 1][0] == "grid" && ROWS[k][0] == "grid"
+            && POSY[k] >= PIN_EDGE - 1e-6 && POSY[k] <= PLATE_Y - PIN_EDGE + 1e-6) [PLATE_X, POSY[k]]],
+    [for (k = [1 : NCOL - 1])
+        if ((ROWS[0][0] == "grid") && COLS[k - 1][0] == "grid" && COLS[k][0] == "grid"
+            && POSX[k] >= PIN_EDGE - 1e-6 && POSX[k] <= PLATE_X - PIN_EDGE + 1e-6) [POSX[k], 0]],
+    [for (k = [1 : NCOL - 1])
+        if ((ROWS[NROW - 1][0] == "grid") && COLS[k - 1][0] == "grid" && COLS[k][0] == "grid"
+            && POSX[k] >= PIN_EDGE - 1e-6 && POSX[k] <= PLATE_X - PIN_EDGE + 1e-6) [POSX[k], PLATE_Y]]);
 EDGEPINS = EDGE_SLOTS ? sparsify(vsort(dedupe(EDGEPINS_RAW)), PIN_GAP) : [];
 // 开槽用：内部接缝 + （可选）四边通用槽；但**打印的销只按实际接缝数出**，
 // 四边通用槽不配销——需要把两块板拼起来时，再单独多印几个销即可。
@@ -662,8 +675,11 @@ if (NPLATES > MAX_PLATES)
              "——请加大打印床（分块更少）或把 MAX_PLATES 调大并补模块"));
 if (SEAM_ROUND)
     echo(str("提示: SEAM_ROUND 已开——接缝角统一 R=", SEAM_R, "（与四个板角 R 无关）"));
-if (EDGE_SLOTS)
-    echo("提示: EDGE_SLOTS 已开——板外四边也开了连接槽，两块同样的板对接即可插销连成更大的板");
+if (EDGE_SLOTS && len(EDGEPINS) == 0)
+    echo("提示: EDGE_SLOTS 已开，但四条边都是白板/半格（填充段），没有“整格边”可以对接——本次没有生成通用连接槽");
+if (EDGE_SLOTS && len(EDGEPINS) > 0)
+    echo(str("提示: EDGE_SLOTS 已开——只在整格边开了 ", len(EDGEPINS),
+             " 个通用连接槽（白板/半格边不开），两块同样的板对接即可插销连成更大的板"));
 // ============================================================
 // 模块
 // ============================================================
