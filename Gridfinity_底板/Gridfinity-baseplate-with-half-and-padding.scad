@@ -31,9 +31,9 @@
 //
 // 装配方法：把两块底板翻过来（底面朝上）拼好，把 X 销压进槽里，再整体翻回。
 //   间隙只做在槽上：槽比销单边大 PIN_CLEAR（默认 0.05，即总间隙 0.1），销本身
-//   按设计尺寸出（跨度 4.4、臂宽 1.6），所以量销永远是 1.6；嫌松可点胶，
+//   按设计尺寸出（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），所以量销永远是 1.6；嫌松可点胶，
 //   想靠摩擦固定把 PIN_CLEAR 改到 0 或 -0.02 做过盈，太紧可砂纸修配。
-//   X 销跨度 4.4、臂宽 1.6、销高 2.4（比 2.5 的槽浅 0.1），装好不露底面；对应的 X 槽
+//   X 销跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7、销高 2.4（比 2.5 的槽浅 0.1），装好不露底面；对应的 X 槽
 //   臂尖跨度 4.5（= 4.4 + 2×PIN_CLEAR），即装配后 0.1mm 总间隙。
 //
 // 输出（[输出] 分组）：
@@ -42,17 +42,21 @@
 //   输出：底板分块与 X 销**总是全部生成**，只有一个开关决定它们摆在哪——
 //     ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好，X 销单独排在底板右侧
 //     ASSEMBLY_PREVIEW = false → 导出排布（底板按 LAYOUT_GAP 平铺，销阵列排在底板下方）
-//   两种模式下 X 销都是原尺寸（跨度 4.4、臂宽 1.6），不做任何装配让位缩放；
+//   两种模式下 X 销都是原尺寸（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），不做任何装配让位缩放；
 //   装配视图里靠 EXPORT_GAP 在**物体之间**留缝，不改任何零件尺寸。
 //   装配位置下各块按 EXPORT_GAP（默认 0.05mm）沿行列微量错开，导出的模型是
 //     “拼好的位置 + 分离的体”，切片软件用「分割成对象」即可拆开；EXPORT_GAP=0
 //     则严格贴合，但重合顶点会被焊成整体、拆不开。
 //
 // 让“切下来的块”也能当独立板用（两个开关，默认都关，关着就是严丝合缝的整板）：
-//   · EDGE_SLOTS —— 只在**整格与板边相接的边**上按格角开 X 槽（槽心正好在板边上，只切板内那半）。
+//   · EDGE_SLOTS —— 只在**整格与板边相接的边**上按格角开 X 槽（槽心正好在板边上，只切板内那半）；
+//     完整板（整格块）自己的四个角也算槽位——即使整格块缩在板中间、四周是白板/半格，
+//     那四个角也会在整格件上切出 1/4 X 槽，保证完整板单独拿出来四边+四角都能对接。
 //     两块同样的板对着拼起来，两半合成一个完整 X 槽、插销就能连成更大的板。
 //     白板条和半格是填缝用的，不参与对接：整条边是白板/半格时那条边不开槽，
 //     白板/半格与整格的分界处也不开，避免在填充条上留下多余的半槽。
+//     四个板角也当槽位：只在该角两轴的端段都是整格时补一个角槽（拼 2×2 时四块各出 1/4，
+//     一个销即锁住四块）；角上是白板/半格时照旧不开。
 //     代价是单独用时板底一圈有半槽印。只开槽、不额外配销：销数始终按本板实际接缝数出，
 //     echo 会报“四边通用槽另开 N 个、不配销”，要拼接时自己按需多印几个。
 //   · SEAM_ROUND —— 切割边（接缝）两端的角也做圆角，统一用 SEAM_R（默认 4，规范里底板
@@ -124,8 +128,9 @@ R_BR = 4;
 /* [连接件] */
 // 四边也开连接槽（通用型）：每块板的**外边界**上也按格角切 X 槽（只切板内那半），
 //   这样任意一块（哪怕是从大板上切下来的）都能和另一块同样的板对接、插销连起来。
+//   另外，完整板（整格块）自己缩在中间时，它的四个角也会在**整格件**上切 1/4 槽（填充件不切）。
 //   注意：只开槽、**不额外配销**——销数始终按本板实际接缝算，要拼两块时自己多印几个。
-EDGE_SLOTS = false;
+EDGE_SLOTS = true;
 // 切割边（接缝）上的两个角也做圆角：打开后每一块独立拿出来都是四角带 R 的标准
 //   Gridfinity 底板，形状对称；代价是拼成整板时接缝两端/交叉处会出现 1/4 圆缺口。
 SEAM_ROUND = false;
@@ -133,6 +138,11 @@ SEAM_ROUND = false;
 //   接缝角统一用这个值，这样某一边把 R 调大时不会把接缝处也带歪。
 //   规范里底板外轮廓圆角是 4.0mm，所以默认 4。
 SEAM_R = 4;
+
+// 填充件（白板条 / 半格条）是否也开 X 槽：
+//   true  = 内部接缝全开（每块都被销固定；填充件底面会有半 X 槽）
+//   false = 只在完整板之间开（填充件完全无槽，只能点胶/胶带固定）
+GROOVE_FILLER = true;
 
 /* [打印床] */
 // 打印床 X 尺寸（mm）
@@ -175,15 +185,17 @@ PLATE_T_EFF = LIGHTWEIGHT ? LW_T : PLATE_T;  // 轻量版只有网格框架
 POCKET_DZ = PLATE_T - PLATE_T_EFF;           // 口袋整体下移量：轻量版保住顶面剖面
 
 // ---- X 形销 ----
-// 用户定的外形：X 销“长/宽”= 4.4、臂宽 1.6，量的是**臂尖到臂尖的跨度**（就是把它平放时
+// 用户定的外形：X 销“长/宽”= 4.4、臂宽 1.6、端头加粗到 2.2×0.7，量的是**臂尖到臂尖的跨度**（就是把它平放时
 // 能卡尺量到的最长尺寸）。实现为一个加号旋转 45°：加号臂长即该跨度，所以 PIN_XLEN = PIN_SPAN。
 // 旋转 45° 后的轴对齐外接方框是 (PIN_SPAN + PIN_ARM)/√2 ≈ 4.24 —— 这只是副产物，不是设定尺寸。
 PIN_SPAN = 4.4;               // X 销长/宽 = 臂尖到臂尖跨度
 PIN_ARM = 1.6;                // 臂宽
+PIN_TIP_W = 2.2;              // 臂端加粗段宽（比臂宽 1.6 宽 0.6，形成“4 个 T 拼成 X”的钩头）
+PIN_TIP_L = 0.7;              // 加粗段沿臂长
 PIN_XLEN = PIN_SPAN;          // 加号臂长 = 跨度（= 4.4）
 PIN_DEPTH = 2.5;              // 槽深（从底面往上）
 PIN_CLEAR = 0.05;             // 槽相对销的单边放大（销本身不缩，量出来就是设计尺寸）
-PIN_R_MAX = sqrt(PIN_XLEN * PIN_XLEN / 4 + PIN_ARM * PIN_ARM / 4) + PIN_CLEAR; // 槽最远处（臂角）到销心
+PIN_R_MAX = sqrt(PIN_XLEN * PIN_XLEN / 4 + PIN_TIP_W * PIN_TIP_W / 4) + PIN_CLEAR; // 槽最远处（臂角）到销心
 PIN_REACH = PIN_R_MAX + 0.3;  // 判断某块要不要开这个槽的外扩距离
 PIN_HEIGHT = PIN_DEPTH - 0.1; // 销高
 PIN_END = 6;                  // 销位沿缝距板外边界的最小距离
@@ -339,7 +351,8 @@ function pins_for_seg(seg) =
          [v, POSY[seg[1]]]];
 
 function piece_slot_count(pi) =
-    len([for (q = ALLPINS)
+    !GROOVE_FILLER && !is_grid_piece(pi) ? -1 :
+    len([for (q = BASE_PINS)
             if (q[0] > POSX[PIECES[pi][0]] - PIN_REACH && q[0] < POSX[PIECES[pi][1] + 1] + PIN_REACH
              && q[1] > POSY[PIECES[pi][2]] - PIN_REACH && q[1] < POSY[PIECES[pi][3] + 1] + PIN_REACH) q]);
 
@@ -526,8 +539,14 @@ ALLPINS = sparsify(vsort(dedupe(ALLPINS_RAW)), PIN_GAP);
 // 槽心正好落在板边上，所以每块只切到板内的那一半；对接后两半合成一个完整 X 槽。
 // 白板条和半格是填缝用的，不参与对接：整条边是白板/半格时这一边不开槽，
 // 白板/半格与整格的分界处也不开（否则会在填充条上留下多余的半槽）。
-//   判据：①这条边最外侧的段必须是 grid；②开槽位置两侧的段必须都是 grid。
+//   判据：①这条边最外侧的段必须是 grid；②开槽位置两侧的段必须都是 grid；
+//         ③四个板角单独判：角上两轴的端段都是 grid 时补一个角槽（拼 2×2 时四块各出 1/4）。
 EDGEPINS_RAW = concat(
+    // 四个板角：角上两轴的端段都是 grid 时也补一个角槽（槽心正好在板角，
+    // 只切板内那一象限；拼 2×2 大板时四块各出 1/4，插一个销就能锁住四块）
+    [for (c = [[0, 0], [PLATE_X, 0], [0, PLATE_Y], [PLATE_X, PLATE_Y]])
+        if (((c[0] <= 0) ? COLS[0][0] : COLS[NCOL - 1][0]) == "grid"
+            && ((c[1] <= 0) ? ROWS[0][0] : ROWS[NROW - 1][0]) == "grid") c],
     [for (k = [1 : NROW - 1])
         if ((COLS[0][0] == "grid") && ROWS[k - 1][0] == "grid" && ROWS[k][0] == "grid"
             && POSY[k] >= PIN_EDGE - 1e-6 && POSY[k] <= PLATE_Y - PIN_EDGE + 1e-6) [0, POSY[k]]],
@@ -543,26 +562,54 @@ EDGEPINS_RAW = concat(
 EDGEPINS = EDGE_SLOTS ? sparsify(vsort(dedupe(EDGEPINS_RAW)), PIN_GAP) : [];
 // 开槽用：内部接缝 + （可选）四边通用槽；但**打印的销只按实际接缝数出**，
 // 四边通用槽不配销——需要把两块板拼起来时，再单独多印几个销即可。
-GROOVEPINS = EDGE_SLOTS ? dedupe(vsort(concat(ALLPINS, EDGEPINS))) : ALLPINS;
+// ---- 只给“完整板”开 X 槽 --------------------------------------------
+// 白板条和半格条是填缝件，一律不开槽（用户 m03306：连接槽是给完整板用的）。
+// 因此：①只有“本件行列全是 grid 段”的件才开槽；②槽心必须落在四邻都是整格的格角上，
+// 这样槽才真正夹在两块完整板之间，不会跑到白板/半格的接缝上。
+function segs_all_grid(segs, i0, i1) =
+    len([for (i = [i0 : i1]) if (segs[i][0] != "grid") i]) == 0;
+
+function is_grid_piece(pi) =
+    segs_all_grid(COLS, PIECES[pi][0], PIECES[pi][1])
+    && segs_all_grid(ROWS, PIECES[pi][2], PIECES[pi][3]);
+
+function pos_index(vec, v) =
+    len([for (i = [0 : len(vec) - 2]) if (vec[i] < v - 1e-6) i]);
+
+function grid_cross(q) =
+    let (ci = pos_index(POSX, q[0]), rj = pos_index(POSY, q[1]))
+    ci >= 1 && ci <= NCOL - 1 && rj >= 1 && rj <= NROW - 1
+    && COLS[ci - 1][0] == "grid" && COLS[ci][0] == "grid"
+    && ROWS[rj - 1][0] == "grid" && ROWS[rj][0] == "grid";
+
+GRIDPINS = [for (q = ALLPINS) if (grid_cross(q)) q];
+// 实际要开的槽：默认内部接缝全开；关掉 GROOVE_FILLER 时只保留完整板之间的缝（+可选外沿通用槽）
+BASE_PINS = GROOVE_FILLER ? ALLPINS : GRIDPINS;
+GROOVEPINS = EDGE_SLOTS ? dedupe(vsort(concat(BASE_PINS, EDGEPINS))) : BASE_PINS;
+// 完整板（整格块）自己的四个角：即使整格块缩在板中间（四周是白板/半格），这四个角也算“通用槽位”，
+// 但只切整格件本身（填充件上不出槽）——这样任意一块完整板单独拿出来，四边+四角都有半个 X 槽。
+GROOVECORNERS = EDGE_SLOTS ? [[POSX[XGR0], POSY[YGR0]], [POSX[XGR1 + 1], POSY[YGR0]],
+                              [POSX[XGR0], POSY[YGR1 + 1]], [POSX[XGR1 + 1], POSY[YGR1 + 1]]] : [];
+EDGESLOTS_ALL = dedupe(vsort(concat(EDGEPINS, GROOVECORNERS)));
 
 echo(str("底板 ", PLATE_X, " × ", PLATE_Y, "；X 段: ", [for (c = COLS) c], "；Y 段: ", [for (r = ROWS) r]));
 echo(str("分块 ", len(PIECES), " 块，尺寸: ", [for (p = PIECES) [PW(p), PH(p)]]));
 echo(str("半格: X ", (len([for (c = COLS) if (c[0] == "half") c]) > 0) ? "有" : "无（余量 < 21）",
          "；Y ", (len([for (r = ROWS) if (r[0] == "half") r]) > 0) ? "有" : "无（余量 < 21）",
          "；白板 X ", seg_sum(COLS, "blank"), " / Y ", seg_sum(ROWS, "blank")));
-echo(str("X 形销 ", len(ALLPINS), " 个（按实际接缝数）",
-         EDGE_SLOTS ? str("；四边通用槽另开 ", len(EDGEPINS), " 个、不配销") : ""));
-if (len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 0)
+echo(str("X 形销 ", len(BASE_PINS), " 个（按实际接缝数）",
+         EDGE_SLOTS ? str("；四边通用槽另开 ", len(EDGESLOTS_ALL), " 个（含完整板四角）、不配销") : ""));
+if (GROOVE_FILLER && len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]) > 0)
     echo(str("注意: 有 ", len([for (pi = [0 : len(PIECES) - 1]) if (piece_slot_count(pi) == 0) pi]),
              " 块没有连接销（白板条太窄，X 销会破出板边）；需要时可加大尺寸或把白板并进整格块"));
 echo(str("输出: ", ASSEMBLY_PREVIEW ? "装配位置" : "导出排布",
-         "（分块 ", len(PIECES), " 块 + X 销 ", len(ALLPINS), " 个，总是全部生成）"));
+         "（分块 ", len(PIECES), " 块 + X 销 ", len(BASE_PINS), " 个，总是全部生成）"));
 if (SEAM_ROUND)
     echo(str("提示: SEAM_ROUND 已开——接缝角统一 R=", SEAM_R, "（与四个板角 R 无关），代价是拼成整板时接缝两端/交叉处有 1/4 圆缺口"));
-if (EDGE_SLOTS && len(EDGEPINS) == 0)
+if (EDGE_SLOTS && len(EDGESLOTS_ALL) == 0)
     echo("提示: EDGE_SLOTS 已开，但四条边都是白板/半格（填充段），没有“整格边”可以对接——本次没有生成通用连接槽");
-if (EDGE_SLOTS && len(EDGEPINS) > 0)
-    echo(str("提示: EDGE_SLOTS 已开——只在整格边开了 ", len(EDGEPINS),
+if (EDGE_SLOTS && len(EDGESLOTS_ALL) > 0)
+    echo(str("提示: EDGE_SLOTS 已开——只在整格边/整格角开了 ", len(EDGESLOTS_ALL),
              " 个通用连接槽（白板/半格边不开），两块同样的板对接即可插销连成更大的板"));
 if (ASSEMBLY_PREVIEW)
     echo(str("提示: X 销单独排在底板右侧（x≥", PLATE_X + LAYOUT_GAP, "），保持原尺寸，不做装配缩放"));
@@ -622,23 +669,29 @@ module pocket_cell(ci, rj) {
     }
 }
 
-module x_shape(span, arm) {
+// 4 个 T 形臂拼成的 X：臂身宽 arm、端头加宽到 tipw、端头长 tipl。
+// 端头比臂身宽，插进槽里以后被槽壁的台阶钩住，不能侧向滑出/转动。
+module x_shape(span, arm, tipw = 0, tipl = 0) {
     rotate(45) union() {
         square([span, arm], center = true);
         square([arm, span], center = true);
+        if (tipw > arm + 1e-6)
+            for (s = [[1, 0], [-1, 0], [0, 1], [0, -1]])
+                translate([s[0] * (span / 2 - tipl / 2), s[1] * (span / 2 - tipl / 2)])
+                    square([(s[0] != 0) ? tipl : tipw, (s[0] != 0) ? tipw : tipl], center = true);
     }
 }
 
 module x_groove(px, py) {
     translate([px, py, -0.5])
         linear_extrude(PIN_DEPTH + 0.5)
-            offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM);
+            offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_W, PIN_TIP_L);
 }
 
-// 销按设计值原样出（跨度 4.4、臂宽 1.6）；配合间隙全部做在槽上（槽单边放大 PIN_CLEAR），
+// 销按设计值原样出（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7）；配合间隙全部做在槽上（槽单边放大 PIN_CLEAR），
 // 这样量出来的销永远是设计尺寸，不会因为配合间隙而“缩水”。
 module x_pin() {
-    linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM);
+    linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_W, PIN_TIP_L);
 }
 
 // 单个角的圆角：板角按该角自己的 R 无条件切；接缝角在 SEAM_ROUND 时统一用 SEAM_R；
@@ -673,6 +726,12 @@ module piece(pi) {
             if (q[0] > POSX[p[0]] - PIN_REACH && q[0] < POSX[p[1] + 1] + PIN_REACH
                 && q[1] > POSY[p[2]] - PIN_REACH && q[1] < POSY[p[3] + 1] + PIN_REACH)
                 x_groove(q[0], q[1]);
+        // 完整板四角：只切整格件（非整格件一块都不切）
+        if (is_grid_piece(pi))
+            for (q = GROOVECORNERS)
+                if (q[0] > POSX[p[0]] - PIN_REACH && q[0] < POSX[p[1] + 1] + PIN_REACH
+                    && q[1] > POSY[p[2]] - PIN_REACH && q[1] < POSY[p[3] + 1] + PIN_REACH)
+                    x_groove(q[0], q[1]);
     }
 }
 
@@ -694,14 +753,14 @@ PIN_COLOR = [0.98, 0.82, 0.20];
 // 底板分块与 X 销总是全部生成，只有“摆在哪”一个维度：
 //   ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好，X 销单独排在底板右侧
 //   ASSEMBLY_PREVIEW = false → 导出排布：底板按 LAYOUT_GAP 平铺，销阵列排在底板下方
-// X 销在两种模式下都是原尺寸（跨度 4.4、臂宽 1.6），绝不为了装配让位而缩放。
+// X 销在两种模式下都是原尺寸（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），绝不为了装配让位而缩放。
 LAYOUT_DEPTH = max([for (pi = [0 : len(PIECES) - 1]) OFFS[pi][1] + PH(PIECES[pi])]);
 PIN_ARRAY_Y = LAYOUT_DEPTH + LAYOUT_GAP;
 
 // 销阵列（10 列、8mm 间距），x0/y0 是阵列原点
 module pin_array(x0, y0) {
     color(PIN_COLOR)
-        for (i = [0 : len(ALLPINS) - 1])
+        for (i = [0 : len(BASE_PINS) - 1])
             translate([x0 + (i % 10) * 8, y0 + floor(i / 10) * 8, 0]) x_pin();
 }
 
