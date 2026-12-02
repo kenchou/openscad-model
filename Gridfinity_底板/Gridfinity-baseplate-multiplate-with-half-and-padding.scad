@@ -43,7 +43,8 @@
 //   · 盘内怎么摆：把每块底板（和销阵列）当成矩形件，按**热床 BED_X × BED_Y** 做
 //     “首次适配货架装箱”（大件先放、窄件塞空隙），目标是**盘数尽量少**。
 //     所以一盘里通常有好几块，不再是“一块一盘”。
-//   · `mw_assembly_view()` 用作定制页的整板装配预览（不进 3MF）。
+//   · `mw_assembly_view()` 用作定制页的整板装配预览（不进 3MF）：底板按块配色拼好、
+//     按 BED_X / BED_Y 居中在热床中央；X 销先塞床面余量、再落进轻量框架空格，不出床。
 //   · 代价（官方说明）：多盘脚本在 MW 上**不能下载 STL**，只能出多盘 3MF。
 //     想在本机拿 STL：用同目录的 `导出分盘.sh`（按盘渲染成 盘1_…stl、盘2_…stl）。
 //   · 本机看效果：把文件末尾 `[分盘版专用]` 里的 `LOCAL_VIEW` 设为 99（装配预览）或 1..32（单盘）。
@@ -89,11 +90,15 @@
 //     超过 10 块的尺寸会 echo 警告（超出的块不会出盘），需要时再扩模块。
 // ============================================================
 
-/* [几何尺寸] */
+/* [底板尺寸] */
 // 底板总宽 X（mm）
 PLATE_X = 158;
 // 底板总深 Y（mm）
 PLATE_Y = 234;
+// 轻量化。开启后不生成实心底板，只剩网格框架。
+LIGHTWEIGHT = true;
+
+/* [圆角] */
 // 前左圆角R（mm）
 R_FL = 4;
 // 前右圆角R（mm）
@@ -102,8 +107,6 @@ R_FR = 4;
 R_BL = 4;
 // 后右圆角R（mm）
 R_BR = 4;
-// 轻量化。开启后不生成实心底板，只剩网格框架。
-LIGHTWEIGHT = true;
 
 /* [布局] */
 // 半格贴着整格块的哪条边（余量够 21 时才有半格；半格只会生成在一侧边缘）
@@ -867,7 +870,7 @@ module asm_piece(pi) {
 PIN_COLOR = [0.98, 0.82, 0.20];
 
 // 底板分块与 X 销总是全部生成，只有“摆在哪”一个维度：
-//   ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好，X 销单独排在底板右侧
+//   ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好居中，X 销塞进床面余量/轻量空格
 //   ASSEMBLY_PREVIEW = false → 导出排布：底板按 LAYOUT_GAP 平铺，销阵列排在底板下方
 // X 销在两种模式下都是原尺寸（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），绝不为了装配让位而缩放。
 PIN_ARRAY_X = (N_PINS > 0) ? p_num(len(PIECES)) * PLATE_STRIDE + p_x(len(PIECES)) : 0;
@@ -887,12 +890,20 @@ module pin_array(x0, y0) {
 // 第 k 盘（从 0 数）的全部件：底板按各自在盘内的位置摆，销阵列若被箱装到这一盘也一起摆。
 // k 超出实际盘数时什么都不画 → 平台丢弃这个空盘。
 module mw_put_plate(k) {
-    for (pi = [0 : len(PIECES) - 1])
-        if (p_num(pi) == k)
-            translate([p_x(pi) - POSX[PIECES[pi][0]], p_y(pi) - POSY[PIECES[pi][2]], 0]) piece(pi);
-    if (N_PINS > 0 && p_num(len(PIECES)) == k)
-        translate([p_x(len(PIECES)) + PIN_BBOX_HALF, p_y(len(PIECES)) + PIN_BBOX_HALF, 0])
-            color(PIN_COLOR) pin_array(0, 0);
+    its = [for (pi = [0 : len(PIECES)]) if (p_num(pi) == k) pi];
+    x0  = len(its) > 0 ? min([for (pi = its) p_x(pi)]) : 0;
+    x1  = len(its) > 0 ? max([for (pi = its) p_x(pi) + it_w(pi)]) : 0;
+    y0  = len(its) > 0 ? min([for (pi = its) p_y(pi)]) : 0;
+    y1  = len(its) > 0 ? max([for (pi = its) p_y(pi) + it_h(pi)]) : 0;
+    // 每盘内容外接框居中到原点（盘心在原点）
+    translate([-(x0 + x1) / 2, -(y0 + y1) / 2, 0]) {
+        for (pi = [0 : len(PIECES) - 1])
+            if (p_num(pi) == k)
+                translate([p_x(pi) - POSX[PIECES[pi][0]], p_y(pi) - POSY[PIECES[pi][2]], 0]) piece(pi);
+        if (N_PINS > 0 && p_num(len(PIECES)) == k)
+            translate([p_x(len(PIECES)) + PIN_BBOX_HALF, p_y(len(PIECES)) + PIN_BBOX_HALF, 0])
+                color(PIN_COLOR) pin_array(0, 0);
+    }
 }
 
 module mw_plate_1() { mw_put_plate(0); }
@@ -928,11 +939,48 @@ module mw_plate_30() { mw_put_plate(29); }
 module mw_plate_31() { mw_put_plate(30); }
 module mw_plate_32() { mw_put_plate(31); }
 
-// 定制页装配预览：整板按块配色拼好，销摆在右侧（不进 3MF）
+// 定制页装配预览（不进 3MF）：底板按 BED_X / BED_Y 居中；X 销体形小，
+// 就近塞进床面余量（右→左→下→上），余量不够再落进轻量框架的中空网格。
+PIN_BB    = 2 * PIN_BBOX_HALF;             // 销的轴对齐包围（≈4.67）
+PIN_PITCH = PIN_BB + 1.2;                  // 摆销节距
+ASM_DX    = -PLATE_X / 2;                  // 底板左下角（盘心在原点）
+ASM_DY    = -PLATE_Y / 2;
+
+function rc_cols(r) = (r[2] >= PIN_BB - 1e-6) ? floor((r[2] - PIN_BB) / PIN_PITCH + 1e-6) + 1 : 0;
+function rc_rows(r) = (r[3] >= PIN_BB - 1e-6) ? floor((r[3] - PIN_BB) / PIN_PITCH + 1e-6) + 1 : 0;
+function rc_cap(r)  = rc_cols(r) * rc_rows(r);
+ASM_RECTS = [
+    [PLATE_X / 2 + LAYOUT_GAP, -PLATE_Y / 2, BED_X / 2 - PLATE_X / 2 - LAYOUT_GAP, PLATE_Y],
+    [-BED_X / 2,               -PLATE_Y / 2, BED_X / 2 - PLATE_X / 2 - LAYOUT_GAP, PLATE_Y],
+    [-PLATE_X / 2, -BED_Y / 2,              PLATE_X, BED_Y / 2 - PLATE_Y / 2 - LAYOUT_GAP],
+    [-PLATE_X / 2,  PLATE_Y / 2 + LAYOUT_GAP, PLATE_X, BED_Y / 2 - PLATE_Y / 2 - LAYOUT_GAP]
+];
+ASM_CAP   = rc_cap(ASM_RECTS[0]) + rc_cap(ASM_RECTS[1]) + rc_cap(ASM_RECTS[2]) + rc_cap(ASM_RECTS[3]);
+ASM_HOLES = LIGHTWEIGHT
+    ? [for (ci = [0 : len(COLS) - 1]) for (rj = [0 : len(ROWS) - 1]) if (is_cell(ci, rj))
+           [ASM_DX + (POSX[ci] + POSX[ci + 1]) / 2, ASM_DY + (POSY[rj] + POSY[rj + 1]) / 2]]
+    : [];
+ASM_FREE  = ASM_CAP + len(ASM_HOLES);
+ASM_OVER  = max(0, N_PINS - ASM_FREE);
+
+function rc_pin(i, k = 0, base = 0) =
+    (k >= len(ASM_RECTS)) ? [0, 0] :
+    (i < base + rc_cap(ASM_RECTS[k]))
+        ? let(r = ASM_RECTS[k], c = rc_cols(r), j = i - base)
+              [r[0] + PIN_BB / 2 + (j % c) * PIN_PITCH,
+               r[1] + PIN_BB / 2 + floor(j / c) * PIN_PITCH]
+        : rc_pin(i, k + 1, base + rc_cap(ASM_RECTS[k]));
+function pin_xy(i) =
+    (i < ASM_CAP) ? rc_pin(i) :
+    (i - ASM_CAP < len(ASM_HOLES)) ? ASM_HOLES[i - ASM_CAP] :
+    [BED_X / 2 + LAYOUT_GAP + (i - ASM_CAP - len(ASM_HOLES)) * PIN_PITCH, ASM_DY + PIN_BB / 2];
+
 module mw_assembly_view() {
-    for (pi = [0 : len(PIECES) - 1])
-        color(COLORS[pi % len(COLORS)]) asm_piece(pi);
-    color(PIN_COLOR) pin_array(PLATE_X + LAYOUT_GAP, 0);
+    translate([ASM_DX, ASM_DY, 0])
+        for (pi = [0 : len(PIECES) - 1])
+            color(COLORS[pi % len(COLORS)]) asm_piece(pi);
+    color(PIN_COLOR)
+        for (i = [0 : N_PINS - 1]) translate(pin_xy(i)) x_pin();
 }
 
 // 本机预览（LOCAL_VIEW = 0 时什么都不渲染，上传 PMM 不会多出几何）

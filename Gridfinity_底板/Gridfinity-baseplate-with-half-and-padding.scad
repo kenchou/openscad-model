@@ -40,7 +40,9 @@
 //   ASSEMBLY_PREVIEW 默认 true —— 打开文件/按 F5 就是装配好的整板，按块配色，
 //     可以一眼看布局、半格与白板位置、接缝、四角 R、底面 X 槽（底面在下方，转一下视角）。
 //   输出：底板分块与 X 销**总是全部生成**，只有一个开关决定它们摆在哪——
-//     ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好，X 销单独排在底板右侧
+//     ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好、按 BED_X / BED_Y 居中摆在热床中央；
+//                                X 销单独摆开：先塞床面余量（右→左→下→上），余量不够再落进
+//                                轻量框架的中空网格里，总之不出床（实在放不下会在 echo 里报数）
 //     ASSEMBLY_PREVIEW = false → 导出排布（底板按 LAYOUT_GAP 平铺，销阵列排在底板下方）
 //   两种模式下 X 销都是原尺寸（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），不做任何装配让位缩放；
 //   装配视图里靠 EXPORT_GAP 在**物体之间**留缝，不改任何零件尺寸。
@@ -82,11 +84,15 @@
 //   · 每个方向至少要有一整格（42mm），否则该方向无法分块，会 assert 报错。
 // ============================================================
 
-/* [几何尺寸] */
+/* [底板尺寸] */
 // 底板总宽 X（mm）
 PLATE_X = 158;
 // 底板总深 Y（mm）
 PLATE_Y = 234;
+// 轻量化。开启后不生成实心底板，只剩网格框架。
+LIGHTWEIGHT = true;
+
+/* [圆角] */
 // 前左圆角R（mm）
 R_FL = 4;
 // 前右圆角R（mm）
@@ -95,8 +101,6 @@ R_FR = 4;
 R_BL = 4;
 // 后右圆角R（mm）
 R_BR = 4;
-// 轻量化。开启后不生成实心底板，只剩网格框架。
-LIGHTWEIGHT = true;
 
 /* [布局] */
 // 半格贴着整格块的哪条边（余量够 21 时才有半格；半格只会生成在一侧边缘）
@@ -607,7 +611,9 @@ if (EDGE_SLOTS && len(EDGESLOTS_ALL) > 0)
     echo(str("提示: EDGE_SLOTS 已开——只在整格边/整格角开了 ", len(EDGESLOTS_ALL),
              " 个通用连接槽（白板/半格边不开），两块同样的板对接即可插销连成更大的板"));
 if (ASSEMBLY_PREVIEW)
-    echo(str("提示: X 销单独排在底板右侧（x≥", PLATE_X + LAYOUT_GAP, "），保持原尺寸，不做装配缩放"));
+    echo(str("装配预览: 底板居中于 ", BED_X, "×", BED_Y, " 床；X 销 ", N_PINS, " 个塞进床面余量",
+             LIGHTWEIGHT ? "与轻量框架空格" : "", ASM_OVER > 0 ? str("（还有 ", ASM_OVER, " 个放不下、排到床外）") : "",
+             "；销保持原尺寸，不插槽"));
 echo(str("提示: 装配位置下各块已按 EXPORT_GAP=", EXPORT_GAP, " 微错开，导出的 STL 可被切片软件“分割成对象”"));
 // ============================================================
 // 模块
@@ -746,11 +752,11 @@ module asm_piece(pi) {
 PIN_COLOR = [0.98, 0.82, 0.20];
 
 // 底板分块与 X 销总是全部生成，只有“摆在哪”一个维度：
-//   ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好，X 销单独排在底板右侧
+//   ASSEMBLY_PREVIEW = true  → 底板按装配位置拼好居中，X 销塞进床面余量/轻量空格
 //   ASSEMBLY_PREVIEW = false → 导出排布：底板按 LAYOUT_GAP 平铺，销阵列排在底板下方
 // X 销在两种模式下都是原尺寸（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），绝不为了装配让位而缩放。
 LAYOUT_DEPTH = max([for (pi = [0 : len(PIECES) - 1]) OFFS[pi][1] + PH(PIECES[pi])]);
-PIN_ARRAY_Y = LAYOUT_DEPTH + LAYOUT_GAP;
+PIN_ARRAY_Y  = LAYOUT_DEPTH + LAYOUT_GAP;
 
 // 销阵列（10 列、8mm 间距），x0/y0 是阵列原点
 module pin_array(x0, y0) {
@@ -759,16 +765,65 @@ module pin_array(x0, y0) {
             translate([x0 + (i % 10) * 8, y0 + floor(i / 10) * 8, 0]) x_pin();
 }
 
+// 装配预览：底板按 BED_X / BED_Y 居中（盘心在原点，底板占 ±PLATE/2）；X 销塞进床面余量（右→左→下→上），
+// 余量不够时再落进轻量框架的中空网格里（LIGHTWEIGHT 时格子是通的，销直接躺在床面上）。
+PIN_BBOX_HALF = (PIN_XLEN / 2 + PIN_TIP_W / 2) / sqrt(2);   // 销在轴对齐方向的半包围（≈2.33）
+PIN_BB        = 2 * PIN_BBOX_HALF;                          // 销的轴对齐包围（≈4.67）
+PIN_PITCH     = PIN_BB + 1.2;                               // 摆销节距
+N_PINS        = len(BASE_PINS);
+// 平铺排布的外接框（供居中）：销阵列高度 + 整组宽高
+PIN_ARR_W    = (N_PINS > 0) ? (min(N_PINS, 10) - 1) * 8 + PIN_BB : 0;
+PIN_ARR_H    = (N_PINS > 0) ? (ceil(N_PINS / 10) - 1) * 8 + PIN_BB : 0;
+LAYOUT_W     = max(concat([for (pi = [0 : len(PIECES) - 1]) OFFS[pi][0] + PW(PIECES[pi])], [PIN_ARR_W]));
+LAYOUT_H     = max(LAYOUT_DEPTH, PIN_ARRAY_Y + PIN_ARR_H);
+ASM_DX        = -PLATE_X / 2;                              // 底板左下角（盘心在原点）
+ASM_DY        = -PLATE_Y / 2;
+
+function rc_cols(r) = (r[2] >= PIN_BB - 1e-6) ? floor((r[2] - PIN_BB) / PIN_PITCH + 1e-6) + 1 : 0;
+function rc_rows(r) = (r[3] >= PIN_BB - 1e-6) ? floor((r[3] - PIN_BB) / PIN_PITCH + 1e-6) + 1 : 0;
+function rc_cap(r)  = rc_cols(r) * rc_rows(r);
+// 床面上底板之外的可用矩形（右、左、下、上；坐标都是床坐标）
+ASM_RECTS = [
+    [PLATE_X / 2 + LAYOUT_GAP, -PLATE_Y / 2, BED_X / 2 - PLATE_X / 2 - LAYOUT_GAP, PLATE_Y],
+    [-BED_X / 2,               -PLATE_Y / 2, BED_X / 2 - PLATE_X / 2 - LAYOUT_GAP, PLATE_Y],
+    [-PLATE_X / 2, -BED_Y / 2,              PLATE_X, BED_Y / 2 - PLATE_Y / 2 - LAYOUT_GAP],
+    [-PLATE_X / 2,  PLATE_Y / 2 + LAYOUT_GAP, PLATE_X, BED_Y / 2 - PLATE_Y / 2 - LAYOUT_GAP]
+];
+ASM_CAP   = rc_cap(ASM_RECTS[0]) + rc_cap(ASM_RECTS[1]) + rc_cap(ASM_RECTS[2]) + rc_cap(ASM_RECTS[3]);
+// 轻量框架的中空格（销可以落进去；实心板有 0.8 底，不能放）
+ASM_HOLES = LIGHTWEIGHT
+    ? [for (ci = [0 : len(COLS) - 1]) for (rj = [0 : len(ROWS) - 1]) if (is_cell(ci, rj))
+           [ASM_DX + (POSX[ci] + POSX[ci + 1]) / 2, ASM_DY + (POSY[rj] + POSY[rj + 1]) / 2]]
+    : [];
+ASM_FREE  = ASM_CAP + len(ASM_HOLES);
+ASM_OVER  = max(0, N_PINS - ASM_FREE);
+
+function rc_pin(i, k = 0, base = 0) =
+    (k >= len(ASM_RECTS)) ? [0, 0] :
+    (i < base + rc_cap(ASM_RECTS[k]))
+        ? let(r = ASM_RECTS[k], c = rc_cols(r), j = i - base)
+              [r[0] + PIN_BB / 2 + (j % c) * PIN_PITCH,
+               r[1] + PIN_BB / 2 + floor(j / c) * PIN_PITCH]
+        : rc_pin(i, k + 1, base + rc_cap(ASM_RECTS[k]));
+function pin_xy(i) =
+    (i < ASM_CAP) ? rc_pin(i) :
+    (i - ASM_CAP < len(ASM_HOLES)) ? ASM_HOLES[i - ASM_CAP] :
+    [BED_X / 2 + LAYOUT_GAP + (i - ASM_CAP - len(ASM_HOLES)) * PIN_PITCH, ASM_DY + PIN_BB / 2];
+
 if (ASSEMBLY_PREVIEW) {
     // 装配位置：各块原位拼好（按 EXPORT_GAP 微错开，导出可被切片器分割成对象）
-    for (pi = [0 : len(PIECES) - 1])
-        color(COLORS[pi % len(COLORS)]) asm_piece(pi);
-    // X 销不插进槽里（插进去就得为装配让位而缩尺寸），单独排到板右侧
-    pin_array(PLATE_X + LAYOUT_GAP, 0);
+    translate([ASM_DX, ASM_DY, 0])
+        for (pi = [0 : len(PIECES) - 1])
+            color(COLORS[pi % len(COLORS)]) asm_piece(pi);
+    // X 销不插进槽里（插进去就得为装配让位而缩尺寸），塞进余量/空格，原尺寸
+    color(PIN_COLOR)
+        for (i = [0 : N_PINS - 1]) translate(pin_xy(i)) x_pin();
 } else {
-    // 导出排布：底板按 LAYOUT_GAP 平铺，销阵列排在底板下方
-    for (pi = [0 : len(PIECES) - 1])
-        translate([OFFS[pi][0] - POSX[PIECES[pi][0]], OFFS[pi][1] - POSY[PIECES[pi][2]]])
-            piece(pi);
-    pin_array(0, PIN_ARRAY_Y);
+    // 导出排布：底板按 LAYOUT_GAP 平铺，销阵列排在底板下方；整组外接框也居中到原点
+    translate([-LAYOUT_W / 2, -LAYOUT_H / 2, 0]) {
+        for (pi = [0 : len(PIECES) - 1])
+            translate([OFFS[pi][0] - POSX[PIECES[pi][0]], OFFS[pi][1] - POSY[PIECES[pi][2]]])
+                piece(pi);
+        pin_array(PIN_BB / 2, PIN_ARRAY_Y + PIN_BB / 2);   // 让阵列外接框从 0 起算，整组好居中
+    }
 }
