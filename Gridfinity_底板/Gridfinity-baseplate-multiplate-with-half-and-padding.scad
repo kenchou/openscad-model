@@ -30,11 +30,17 @@
 //   （否则槽会开出板边）。
 //
 // 装配方法：把两块底板翻过来（底面朝上）拼好，把 X 销压进槽里，再整体翻回。
-//   间隙只做在槽上：槽比销单边大 PIN_CLEAR（默认 0.05，即总间隙 0.1），销本身
-//   按设计尺寸出（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7），所以量销永远是 1.6；嫌松可点胶，
-//   想靠摩擦固定把 PIN_CLEAR 改到 0 或 -0.02 做过盈，太紧可砂纸修配。
-//   X 销跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7、销高 2.4（比 2.5 的槽浅 0.1），装好不露底面；对应的 X 槽
-//   臂尖跨度 4.5（= 4.4 + 2×PIN_CLEAR），即装配后 0.1mm 总间隙。
+//   间隙只做在槽上：槽比销单边大 PIN_CLEAR（默认 0.05，即总间隙 0.1），销本身按设计尺寸出
+//   （跨度 4.4、臂宽 1.6），所以量销永远是设计值；嫌松可点胶，想靠摩擦固定把 PIN_CLEAR
+//   改到 0 或 -0.02 做过盈，太紧可砂纸修配。
+//   X 销跨度 4.4、臂宽 1.6、销高 2.4（比 2.5 的槽浅 0.1），装好不露底面；对应的 X 槽臂尖跨度
+//   4.5（= 4.4 + 2×PIN_CLEAR），即装配后 0.1mm 总间隙。
+//   销头/槽形由两个 Hidden 开关控制，且必须一致：
+//     PIN_T_HEAD    = false → 原始 X 销（平直四臂，已打印验证、槽口干净）
+//                   = true  → 四个 T 头（端头 2.2×0.7，理论上防侧滑）
+//     GROOVE_T_HEAD = false → 平 X 槽（默认，与原始 X 销配对）
+//                   = true  → T 头槽（只有 T 头销才塞得进去）
+//   之前打印发现 T 头槽的台阶在 FDM 上容易塌边变形，所以默认回到平 X 槽 + 原始 X 销。
 //
 // 输出（这份是 PMM 多盘版）：
 //   · MakerWorld 的 Parametric Model Maker 会在跑 OpenSCAD **之前**静态扫描源码里的
@@ -175,12 +181,17 @@ POCKET_DZ = PLATE_T - PLATE_T_EFF;
 // 旋转 45° 后的轴对齐外接方框是 (PIN_SPAN + PIN_ARM)/√2 ≈ 4.24 —— 这只是副产物，不是设定尺寸。
 PIN_SPAN = 4.4;               // X 销长/宽 = 臂尖到臂尖跨度
 PIN_ARM = 1.6;                // 臂宽
-PIN_TIP_W = 2.2;              // 臂端加粗段宽（比臂宽 1.6 宽 0.6，形成“4 个 T 拼成 X”的钩头）
-PIN_TIP_L = 0.7;              // 加粗段沿臂长
+PIN_TIP_W = 2.2;              // 端头加粗段宽（仅 T 头版使用；比臂宽 1.6 宽 0.6，形成“4 个 T 拼成 X”）
+PIN_TIP_L = 0.7;              // 端头加粗段沿臂长（仅 T 头版使用）
+PIN_T_HEAD = false;           // 销头：false = 原始 X 销（已打印验证，推荐）；true = 四个 T 头（理论上更防滑出）
+GROOVE_T_HEAD = false;        // 槽形：必须与销一致（T 头销塞不进平槽；平销在 T 槽里会活动）
+PIN_TIP_PIN = PIN_T_HEAD ? PIN_TIP_W : 0;
+PIN_TIP_GRV = GROOVE_T_HEAD ? PIN_TIP_W : 0;
+PIN_TIP_EFF = max(PIN_ARM, PIN_TIP_PIN, PIN_TIP_GRV);   // 端部最大宽度（臂宽与钩头取大）
 PIN_XLEN = PIN_SPAN;          // 加号臂长 = 跨度（= 4.4）
 PIN_DEPTH = 2.5;              // 槽深（从底面往上）
 PIN_CLEAR = 0.05;             // 槽相对销的单边放大（销本身不缩，量出来就是设计尺寸）
-PIN_R_MAX = sqrt(PIN_XLEN * PIN_XLEN / 4 + PIN_TIP_W * PIN_TIP_W / 4) + PIN_CLEAR; // 槽最远处（臂角）到销心
+PIN_R_MAX = sqrt(PIN_XLEN * PIN_XLEN / 4 + PIN_TIP_EFF * PIN_TIP_EFF / 4) + PIN_CLEAR; // 槽最远处（臂角）到销心
 PIN_REACH = PIN_R_MAX + 0.3;  // 判断某块要不要开这个槽的外扩距离
 PIN_HEIGHT = PIN_DEPTH - 0.1; // 销高
 PIN_END = 6;                  // 销位沿缝距板外边界的最小距离
@@ -211,7 +222,7 @@ MAX_PLATES = 32;
 PIN_ARR_COLS = 10;
 PIN_ARR_GAP = 8;
 // 单个 X 销旋转 45° 后的轴对齐半径（(跨度+臂宽)/√2/2 ≈ 2.12），销阵列按它留边
-PIN_BBOX_HALF = (PIN_XLEN / 2 + PIN_TIP_W / 2) / sqrt(2);
+PIN_BBOX_HALF = (PIN_XLEN / 2 + PIN_TIP_EFF / 2) / sqrt(2);
 
 // ============================================================
 // 函数
@@ -714,6 +725,8 @@ echo(str("半格: X ", (len([for (c = COLS) if (c[0] == "half") c]) > 0) ? "有"
          "；Y ", (len([for (r = ROWS) if (r[0] == "half") r]) > 0) ? "有" : "无（余量 < 21）",
          "；白板 X ", seg_sum(COLS, "blank"), " / Y ", seg_sum(ROWS, "blank")));
 echo(str("X 形销 ", len(BASE_PINS), " 个（按实际接缝数）"));
+echo(str("销/槽形状: ", PIN_T_HEAD ? "T 头销" : "原始 X 销", " / ", GROOVE_T_HEAD ? "T 头槽" : "平 X 槽",
+         (PIN_T_HEAD != GROOVE_T_HEAD) ? "  ← 两者不一致：T 头销配平槽装不进去、平销在 T 槽里会晃，请改成一致" : ""));
 echo(str("外沿通用槽: ", EDGE_SLOTS
          ? str(len(EDGESLOTS_ALL), " 个（整格边 + 完整板四角，只开槽不配销）")
          : "关（EDGE_SLOTS=false，板的外沿一条槽都不开）"));
@@ -804,13 +817,13 @@ module x_shape(span, arm, tipw = 0, tipl = 0) {
 module x_groove(px, py) {
     translate([px, py, -0.5])
         linear_extrude(PIN_DEPTH + 0.5)
-            offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_W, PIN_TIP_L);
+            offset(delta = PIN_CLEAR) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_GRV, PIN_TIP_L);
 }
 
-// 销按设计值原样出（跨度 4.4、臂宽 1.6、端头加粗到 2.2×0.7）；配合间隙全部做在槽上（槽单边放大 PIN_CLEAR），
+// 销按设计值原样出（跨度 4.4、臂宽 1.6；PIN_T_HEAD=true 时端头加粗到 2.2×0.7）；配合间隙全做在槽上（槽单边放大 PIN_CLEAR），
 // 这样量出来的销永远是设计尺寸，不会因为配合间隙而“缩水”。
 module x_pin() {
-    linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_W, PIN_TIP_L);
+    linear_extrude(PIN_HEIGHT) x_shape(PIN_XLEN, PIN_ARM, PIN_TIP_PIN, PIN_TIP_L);
 }
 
 // 单个角的圆角：板角按该角自己的 R 无条件切；接缝角在 SEAM_ROUND 时统一用 SEAM_R；
